@@ -1,4 +1,4 @@
-package scr;
+package scr.View;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -8,25 +8,34 @@ import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
+
+import scr.Controllers.Teacher_UploadController;
+import scr.Model_classes.Teacher_Upload;
+import scr.Model_classes.Teacher_Upload.Category;
+import scr.Model_classes.Teacher_Upload.Course;
+import scr.Model_classes.Teacher_Upload.MaterialItem;
+
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.text.ParseException;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 
-
+/**
+ * VIEW layer: only screen components. All data goes to the controller,
+ * which talks to the model (Teacher_Upload), which talks to the database.
+ */
 public class TeacherUploads extends JFrame {
 
+    private static final String SEMESTER_PLACEHOLDER = "-- Select Semester --";
     private static final String CATEGORY_PLACEHOLDER = "-- Select Category --";
     private static final String[] CATEGORY_ITEMS = buildCategoryItems();   // built once, reused
 
     // ---------- UI components (private: the controller uses the getters below) ----------
+    private final JComboBox<String> semesterBox = new JComboBox<>();
     private final JComboBox<Course> courseBox = new JComboBox<>();
     private final JComboBox<String> categoryBox = new JComboBox<>(CATEGORY_ITEMS);
 
@@ -54,7 +63,7 @@ public class TeacherUploads extends JFrame {
     private JFileChooser fileChooser;            // created on first use, then reused (remembers the last folder)
     private boolean suppressEvents = false;      // true while the view changes dropdowns by itself
 
-    private final CourseMaterialController controller;
+    private final Teacher_UploadController controller;
 
     /** Opens the screen with ALL courses (useful for testing). */
     public TeacherUploads() {
@@ -72,7 +81,7 @@ public class TeacherUploads extends JFrame {
         setLocationRelativeTo(null);
         setLayout(new BorderLayout(10, 10));
 
-        controller = new CourseMaterialController(this, teacherId);
+        controller = new Teacher_UploadController(this, teacherId);
 
         // Heading
         JLabel heading = new JLabel("Upload Course Material", JLabel.CENTER);
@@ -93,20 +102,21 @@ public class TeacherUploads extends JFrame {
         gbc.insets = new Insets(8, 10, 8, 10);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        addRow(mainPanel, gbc, 0, "Course:", courseBox);
-        addRow(mainPanel, gbc, 1, "Category:", categoryBox);
+        addRow(mainPanel, gbc, 0, "Semester:", semesterBox);
+        addRow(mainPanel, gbc, 1, "Course:", courseBox);
+        addRow(mainPanel, gbc, 2, "Category:", categoryBox);
 
         buildAssignmentPanel();
-        addFullWidth(mainPanel, gbc, 2, assignmentPanel, 0, GridBagConstraints.HORIZONTAL);
+        addFullWidth(mainPanel, gbc, 3, assignmentPanel, 0, GridBagConstraints.HORIZONTAL);
 
         // Previously uploaded material (steps 2 and 4)
-        addFullWidth(mainPanel, gbc, 3, boldLabel("Previously Uploaded Material:"), 0, GridBagConstraints.HORIZONTAL);
+        addFullWidth(mainPanel, gbc, 4, boldLabel("Previously Uploaded Material:"), 0, GridBagConstraints.HORIZONTAL);
         materialList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        addFullWidth(mainPanel, gbc, 4, new JScrollPane(materialList), 1, GridBagConstraints.BOTH);
-        addFullWidth(mainPanel, gbc, 5, flowPanel(openButton), 0, GridBagConstraints.HORIZONTAL);
+        addFullWidth(mainPanel, gbc, 5, new JScrollPane(materialList), 1, GridBagConstraints.BOTH);
+        addFullWidth(mainPanel, gbc, 6, flowPanel(openButton), 0, GridBagConstraints.HORIZONTAL);
 
         // Files chosen for upload (step 8 preview)
-        addFullWidth(mainPanel, gbc, 6, boldLabel("Files to Upload (Preview):"), 0, GridBagConstraints.HORIZONTAL);
+        addFullWidth(mainPanel, gbc, 7, boldLabel("Files to Upload (Preview):"), 0, GridBagConstraints.HORIZONTAL);
         previewList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         previewList.setCellRenderer(new DefaultListCellRenderer() {
             @Override
@@ -114,12 +124,12 @@ public class TeacherUploads extends JFrame {
                                                           boolean selected, boolean focused) {
                 super.getListCellRendererComponent(list, value, index, selected, focused);
                 File f = (File) value;
-                setText(f.getName() + "   (" + formatSize(f.length()) + ")");
+                setText(f.getName() + "   (" + Teacher_Upload.formatSize(f.length()) + ")");
                 return this;
             }
         });
-        addFullWidth(mainPanel, gbc, 7, new JScrollPane(previewList), 1, GridBagConstraints.BOTH);
-        addFullWidth(mainPanel, gbc, 8,
+        addFullWidth(mainPanel, gbc, 8, new JScrollPane(previewList), 1, GridBagConstraints.BOTH);
+        addFullWidth(mainPanel, gbc, 9,
             flowPanel(chooseButton, cloudButton, removeButton, confirmButton, cancelButton),
             0, GridBagConstraints.HORIZONTAL);
 
@@ -183,7 +193,7 @@ public class TeacherUploads extends JFrame {
     /** Stops the instructions text from growing past the allowed length. */
     private void installInputFilters() {
         ((AbstractDocument) instructionsArea.getDocument()).setDocumentFilter(
-            new LengthFilter(CourseMaterialController.MAX_INSTRUCTIONS_LENGTH));
+            new LengthFilter(Teacher_UploadController.MAX_INSTRUCTIONS_LENGTH));
     }
 
     /** Accepts an edit only if the resulting text still fits the maximum length. */
@@ -219,6 +229,9 @@ public class TeacherUploads extends JFrame {
     /** Connects every input component to the controller so each change is captured. */
     private void attachInputListeners() {
 
+        semesterBox.addActionListener(e -> {
+            if (!suppressEvents) controller.onSemesterChanged();
+        });
         courseBox.addActionListener(e -> {
             if (!suppressEvents) controller.onCourseChanged();
         });
@@ -296,6 +309,12 @@ public class TeacherUploads extends JFrame {
 
     // --- Read user input ---
 
+    /** Selected semester, or null if the placeholder is still selected. */
+    public String getSelectedSemester() {
+        int index = semesterBox.getSelectedIndex();
+        return index <= 0 ? null : semesterBox.getItemAt(index);
+    }
+
     /** Selected course, or null if the placeholder is still selected. */
     public Course getSelectedCourse() {
         int index = courseBox.getSelectedIndex();
@@ -329,8 +348,8 @@ public class TeacherUploads extends JFrame {
             fileChooser.setMultiSelectionEnabled(true);
             fileChooser.setAcceptAllFileFilterUsed(false);
             fileChooser.setFileFilter(new FileNameExtensionFilter(
-                "Allowed files (" + String.join(", ", CourseMaterialController.ALLOWED_EXTENSIONS) + ")",
-                CourseMaterialController.ALLOWED_EXTENSIONS));
+                "Allowed files (" + String.join(", ", Teacher_UploadController.ALLOWED_EXTENSIONS) + ")",
+                Teacher_UploadController.ALLOWED_EXTENSIONS));
         }
         return fileChooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION
             ? fileChooser.getSelectedFiles()
@@ -338,6 +357,22 @@ public class TeacherUploads extends JFrame {
     }
 
     // --- Update the UI ---
+
+    /** Fills the semester dropdown (placeholder first, then every semester). */
+    public void setSemesters(List<String> semesters) {
+        suppressEvents = true;
+        try {
+            DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+            model.addElement(SEMESTER_PLACEHOLDER);
+            for (String s : semesters) {
+                model.addElement(s);
+            }
+            semesterBox.setModel(model);
+            semesterBox.setSelectedIndex(0);
+        } finally {
+            suppressEvents = false;
+        }
+    }
 
     public void setCourses(List<Course> courses) {
         suppressEvents = true;
@@ -390,12 +425,12 @@ public class TeacherUploads extends JFrame {
         instructionsArea.setText("");
     }
 
-  
-    public void setControlStates(boolean courseSelected, boolean categorySelected,
+    public void setControlStates(boolean semesterSelected, boolean courseSelected, boolean categorySelected,
                                  boolean hasFiles, boolean busy) {
-        boolean canChoose = courseSelected && categorySelected && !busy;
+        boolean canChoose = semesterSelected && courseSelected && categorySelected && !busy;
 
-        courseBox.setEnabled(!busy);
+        semesterBox.setEnabled(!busy);
+        courseBox.setEnabled(semesterSelected && !busy);
         categoryBox.setEnabled(courseSelected && !busy);
         deadlineSpinner.setEnabled(!busy);
         instructionsArea.setEnabled(!busy);
@@ -419,98 +454,6 @@ public class TeacherUploads extends JFrame {
 
     public void showError(String title, String msg) {
         JOptionPane.showMessageDialog(this, msg, title, JOptionPane.ERROR_MESSAGE);
-    }
-
-    // ===================== HELPERS =====================
-
-    /** Converts a size in bytes to text such as "850 B", "12.5 KB" or "3.2 MB". */
-    public static String formatSize(long bytes) {
-        if (bytes < 1024) return bytes + " B";
-        double kb = bytes / 1024.0;
-        if (kb < 1024) return String.format(Locale.ROOT, "%.1f KB", kb);
-        return String.format(Locale.ROOT, "%.1f MB", kb / 1024.0);
-    }
-
-    // ===================== MODEL CLASSES =====================
-
-    public enum Category {
-        ASSIGNMENTS("Assignments"),
-        LECTURES("Lectures"),
-        RESOURCES("Resources"),
-        GRADES("Grades / Marks Sheet");
-
-        private final String label;
-
-        Category(String label) { this.label = label; }
-
-        public String getLabel() { return label; }
-
-        @Override public String toString() { return label; }
-    }
-
-    public static class Course {
-        static final Course PLACEHOLDER = new Course("", "-- Select Course --");
-        private final String code;
-        private final String name;
-
-        public Course(String code, String name) {
-            this.code = code;
-            this.name = name;
-        }
-
-        public String getCode() { return code; }
-        public String getName() { return name; }
-
-        @Override public String toString() {
-            return code.isEmpty() ? name : code + " - " + name;
-        }
-    }
-
-    /** One uploaded file. Maps to a row of course_material. */
-    public static class MaterialItem {
-        private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-
-        private final String courseCode;        // course_id
-        private final Category category;        // course_material_catagory
-        private final String fileName;          // taken from material_path
-        private final String storedPath;        // material_path
-        private final long sizeBytes;           // read from disk; -1 if the file was not found
-        private final LocalDateTime uploadedAt; // upload_date
-        private final LocalDateTime deadline;   // only for assignments, otherwise null
-        private final String instructions;      // only for assignments, otherwise null
-
-        public MaterialItem(String courseCode, Category category, String fileName, String storedPath,
-                            long sizeBytes, LocalDateTime uploadedAt,
-                            LocalDateTime deadline, String instructions) {
-            this.courseCode = courseCode;
-            this.category = category;
-            this.fileName = fileName;
-            this.storedPath = storedPath;
-            this.sizeBytes = sizeBytes;
-            this.uploadedAt = uploadedAt;
-            this.deadline = deadline;
-            this.instructions = instructions;
-        }
-
-        public String getCourseCode()        { return courseCode; }
-        public Category getCategory()        { return category; }
-        public String getFileName()          { return fileName; }
-        public String getStoredPath()        { return storedPath; }
-        public long getSizeBytes()           { return sizeBytes; }
-        public LocalDateTime getUploadedAt() { return uploadedAt; }
-        public LocalDateTime getDeadline()   { return deadline; }
-        public String getInstructions()      { return instructions; }
-
-        @Override
-        public String toString() {
-            String text = fileName
-                + "  |  " + (sizeBytes < 0 ? "file not found" : formatSize(sizeBytes))
-                + "  |  Uploaded " + (uploadedAt == null ? "N/A" : uploadedAt.format(DATE_FORMAT));
-            if (deadline != null) {
-                text += "  |  Due " + deadline.format(DATE_FORMAT);
-            }
-            return text;
-        }
     }
 
     // ===================== MAIN =====================

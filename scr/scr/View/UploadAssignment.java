@@ -1,7 +1,10 @@
 
-package scr;
+package scr.View;
 
 import javax.swing.*;
+
+import scr.Controllers.UploadAssignmentController;
+
 import java.awt.*;
 import java.io.File;
 

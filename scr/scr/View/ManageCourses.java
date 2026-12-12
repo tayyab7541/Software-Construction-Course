@@ -1,8 +1,11 @@
 
-package scr;
+package scr.View;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+
+import scr.Controllers.ManageCoursesController;
+
 import java.awt.*;
 
 public class ManageCourses extends JFrame {
@@ -26,7 +29,12 @@ public class ManageCourses extends JFrame {
                 "Credit Hours",
                 "Semester"
             }, 0
-    );
+    ) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
 
     JTable courseTable = new JTable(courseModel);
 
@@ -79,7 +87,6 @@ public class ManageCourses extends JFrame {
         buttonPanel.add(cancelButton);
         buttonPanel.add(backButton);
 
-        // Save button is hidden initially
         saveButton.setVisible(false);
 
         JPanel topPanel = new JPanel(new BorderLayout());
@@ -189,5 +196,61 @@ public class ManageCourses extends JFrame {
         nameField.setText("");
         creditField.setText("");
         semesterField.setText("");
+    }
+}
+
+
+// ================= COURSE MODEL CLASS =================
+
+class Course {
+
+    private String course_id;
+    private String course_title;
+    private int course_credits;
+    private int semester;
+
+    public Course(String course_id, String course_title,
+                  int course_credits, int semester) {
+
+        this.course_id = course_id;
+        this.course_title = course_title;
+        this.course_credits = course_credits;
+        this.semester = semester;
+    }
+
+    // ================= GETTERS =================
+
+    public String getCourse_id() {
+        return course_id;
+    }
+
+    public String getCourse_title() {
+        return course_title;
+    }
+
+    public int getCourse_credits() {
+        return course_credits;
+    }
+
+    public int getSemester() {
+        return semester;
+    }
+
+    // ================= SETTERS =================
+
+    public void setCourse_id(String course_id) {
+        this.course_id = course_id;
+    }
+
+    public void setCourse_title(String course_title) {
+        this.course_title = course_title;
+    }
+
+    public void setCourse_credits(int course_credits) {
+        this.course_credits = course_credits;
+    }
+
+    public void setSemester(int semester) {
+        this.semester = semester;
     }
 }

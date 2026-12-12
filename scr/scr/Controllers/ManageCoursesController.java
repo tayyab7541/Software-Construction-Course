@@ -1,7 +1,11 @@
 
-package scr;
+package scr.Controllers;
 
 import javax.swing.*;
+
+import scr.View.DBConnection;
+import scr.View.ManageCourses;
+
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;

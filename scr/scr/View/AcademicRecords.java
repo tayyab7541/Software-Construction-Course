@@ -1,8 +1,11 @@
-package scr;
+package scr.View;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+
+import scr.Controllers.AcademicRecordsController;
+
 import java.awt.*;
 import java.awt.print.PrinterException;
 import java.text.MessageFormat;

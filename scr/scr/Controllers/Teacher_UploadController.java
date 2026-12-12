@@ -1,8 +1,10 @@
-package scr;
+package scr.Controllers;
 
-import scr.TeacherUploads.Category;
-import scr.TeacherUploads.Course;
-import scr.TeacherUploads.MaterialItem;
+import scr.Model_classes.Teacher_Upload;
+import scr.Model_classes.Teacher_Upload.Category;
+import scr.Model_classes.Teacher_Upload.Course;
+import scr.Model_classes.Teacher_Upload.MaterialItem;
+import scr.View.TeacherUploads;
 
 import javax.swing.SwingWorker;
 import java.awt.Desktop;
@@ -11,11 +13,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -29,8 +26,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
-
-public class CourseMaterialController {
+/**
+ * CONTROLLER layer.
+ * Flow: View -> this controller -> Teacher_Upload (model) -> database.
+ * No SQL lives here; every database call goes through the model.
+ */
+public class Teacher_UploadController {
 
     // ---------- Upload rules (change here if the policy changes) ----------
     public static final String[] ALLOWED_EXTENSIONS = {
@@ -41,34 +42,18 @@ public class CourseMaterialController {
     public static final int  MAX_FILES_PER_UPLOAD = 10;
     public static final int  MAX_INSTRUCTIONS_LENGTH = 500;
 
-    // Folder where uploaded files are kept 
+    // Folder where uploaded files are kept
     private static final String STORAGE_ROOT = "course_material";
-
-    // Given in the project schema:
-    private static final String MATERIAL_TABLE = "course_material";
-    private static final String MAT_CATEGORY_COL = "course_material_catagory";   // spelling as in the table
-    private static final String MAT_DATE_COL = "upload_date";
-    private static final String MAT_PATH_COL = "material_path";
-    private static final String MAT_COURSE_COL = "course_id";
-
-    // Given in the project schema:
-    // course(course_id, course_title, course_credits, semester, admin_id, teacher_id)
-    private static final String COURSE_TABLE = "course";
-    private static final String COURSE_ID_COL = "course_id";
-    private static final String COURSE_NAME_COL = "course_title";
-    private static final String COURSE_TEACHER_COL = "teacher_id";
-
- 
-    private static final boolean SAVE_ASSIGNMENT_ROW = true;
-    private static final int MAX_TITLE_LENGTH = 100;
 
     // Built once from the array above: O(1) extension check
     private static final Set<String> ALLOWED_SET = new HashSet<>(Arrays.asList(ALLOWED_EXTENSIONS));
 
     private final TeacherUploads view;
+    private final Teacher_Upload model = new Teacher_Upload();
     private final String teacherId;
 
     // ---------- CAPTURED USER INPUT ----------
+    private String selectedSemester;               // null until a semester is chosen
     private Course selectedCourse;                 // null until a course is chosen
     private Category selectedCategory;             // null until a category is chosen
     private LocalDateTime deadline;                // assignments only
@@ -78,10 +63,10 @@ public class CourseMaterialController {
     private boolean busy = false;                  // true while an upload is running
 
     // ---------- IN-MEMORY DATA ----------
-    // Material already loaded from the database, keyed by "courseId|CATEGORY"
+    // Material already loaded from the model, keyed by "courseId|CATEGORY"
     private final Map<String, List<MaterialItem>> materialCache = new HashMap<>();
 
-    public CourseMaterialController(TeacherUploads view, String teacherId) {
+    public Teacher_UploadController(TeacherUploads view, String teacherId) {
         this.view = view;
         this.teacherId = teacherId == null ? "" : teacherId.trim();
     }
@@ -90,30 +75,31 @@ public class CourseMaterialController {
 
     /** Called by the view once the UI is fully built. */
     public void init() {
-        List<Course> courses = Collections.emptyList();
+        List<String> semesters = Collections.emptyList();
         String error = null;
 
         try {
-            courses = loadCoursesForTeacher(teacherId);
+            semesters = model.loadSemesters(teacherId);
         } catch (Exception ex) {
             error = describe(rootCause(ex));
         }
 
-        view.setCourses(courses);
+        view.setSemesters(semesters);
+        view.setCourses(Collections.emptyList());   // course list stays empty until a semester is chosen
         captureInput();
         refreshControls();
 
         if (error != null) {
-            view.setStatus("Could not load courses.");
-            view.showError("Database Error", "Could not load the courses: " + error);
+            view.setStatus("Could not load semesters.");
+            view.showError("Database Error", "Could not load the semesters: " + error);
 
-        } else if (courses.isEmpty()) {
+        } else if (semesters.isEmpty()) {
             view.setStatus(teacherId.isEmpty()
-                ? "No courses found in the course table."
+                ? "No semesters found in the course table."
                 : "No courses found for teacher \"" + teacherId + "\" (course.teacher_id).");
 
         } else {
-            view.setStatus("Step 1: select a course. (" + courses.size() + " course(s) loaded)");
+            view.setStatus("Step 1: select a semester. (" + semesters.size() + " semester(s) loaded)");
         }
     }
 
@@ -121,6 +107,7 @@ public class CourseMaterialController {
 
     /** Copies the current form values into the captured variables. */
     public void captureInput() {
+        selectedSemester = view.getSelectedSemester();
         selectedCourse   = view.getSelectedCourse();
         selectedCategory = view.getSelectedCategory();
         instructions     = view.getInstructionsInput();
@@ -133,6 +120,7 @@ public class CourseMaterialController {
 
     // Getters so other classes can read the captured input
     public String getTeacherId()           { return teacherId; }
+    public String getSelectedSemester()    { return selectedSemester; }
     public Course getSelectedCourse()      { return selectedCourse; }
     public Category getSelectedCategory()  { return selectedCategory; }
     public LocalDateTime getDeadline()     { return deadline; }
@@ -140,6 +128,41 @@ public class CourseMaterialController {
     public List<File> getSelectedFiles()   { return Collections.unmodifiableList(selectedFiles); }
 
     // ===================== EVENTS FROM THE VIEW =====================
+
+    /** The teacher picked a semester: load only the courses of that semester. */
+    public void onSemesterChanged() {
+        view.resetCategory();
+        view.setAssignmentPanelVisible(false);
+        view.showMaterial(Collections.emptyList());
+        clearPreview();
+
+        String semester = view.getSelectedSemester();
+        List<Course> courses = Collections.emptyList();
+        String error = null;
+
+        if (semester != null) {
+            try {
+                courses = model.loadCourses(teacherId, semester);
+            } catch (Exception ex) {
+                error = describe(rootCause(ex));
+            }
+        }
+
+        view.setCourses(courses);
+        captureInput();
+        refreshControls();
+
+        if (error != null) {
+            view.setStatus("Could not load courses.");
+            view.showError("Database Error", "Could not load the courses: " + error);
+        } else if (semester == null) {
+            view.setStatus("Step 1: select a semester.");
+        } else if (courses.isEmpty()) {
+            view.setStatus("No courses found for this semester.");
+        } else {
+            view.setStatus("Step 2: select a course. (" + courses.size() + " course(s) loaded)");
+        }
+    }
 
     public void onCourseChanged() {
         view.resetCategory();
@@ -149,8 +172,8 @@ public class CourseMaterialController {
         captureInput();
         refreshControls();
         view.setStatus(selectedCourse == null
-            ? "Step 1: select a course."
-            : "Step 2: select a material category.");
+            ? "Step 2: select a course."
+            : "Step 3: select a material category.");
     }
 
     public void onCategoryChanged() {
@@ -162,8 +185,8 @@ public class CourseMaterialController {
         showCurrentMaterial();
         refreshControls();
         view.setStatus(selectedCategory == null
-            ? "Step 2: select a material category."
-            : "Step 3: choose the files to upload.");
+            ? "Step 3: select a material category."
+            : "Step 4: choose the files to upload.");
     }
 
     // ===================== CHOOSING FILES (SRS steps 5-8) =====================
@@ -224,7 +247,7 @@ public class CourseMaterialController {
             view.showError("Some files were not added", problems.toString());
         }
         if (!selectedFiles.isEmpty()) {
-            view.setStatus("Step 4: check the preview, then press Confirm Upload.");
+            view.setStatus("Step 5: check the preview, then press Confirm Upload.");
         }
     }
 
@@ -333,8 +356,12 @@ public class CourseMaterialController {
         return true;
     }
 
-    /** Shows a message and returns false when the course or category is still missing. */
+    /** Shows a message and returns false when the semester, course or category is still missing. */
     private boolean requireCourseAndCategory() {
+        if (selectedSemester == null) {
+            view.showMessage("Please select a semester first.");
+            return false;
+        }
         if (selectedCourse == null) {
             view.showMessage("Please select a course first.");
             return false;
@@ -363,7 +390,7 @@ public class CourseMaterialController {
         }
         if (size > MAX_FILE_SIZE_BYTES) {
             return "larger than " + (MAX_FILE_SIZE_BYTES / (1024 * 1024)) + " MB ("
-                + TeacherUploads.formatSize(size) + ")";
+                + Teacher_Upload.formatSize(size) + ")";
         }
         return null;
     }
@@ -404,11 +431,11 @@ public class CourseMaterialController {
                             target.toString(), Files.size(target), now, itemDeadline, itemInstructions));
                     }
 
-                    saveMaterialToDatabase(items);   // one transaction for all files
+                    model.saveMaterial(items);   // controller -> model -> database (one transaction)
 
                     // The upload already succeeded; a failed notification must not undo it
                     try {
-                        notifyTeacher(teacherId, files.size() + " file(s) were uploaded to "
+                        model.notifyTeacher(teacherId, files.size() + " file(s) were uploaded to "
                             + course + " > " + category.getLabel() + ".");
                         teacherNotified = true;
                     } catch (Exception ignored) {
@@ -489,7 +516,7 @@ public class CourseMaterialController {
 
     /** Tells the view which controls to enable, based on the current state. */
     private void refreshControls() {
-        view.setControlStates(selectedCourse != null, selectedCategory != null,
+        view.setControlStates(selectedSemester != null, selectedCourse != null, selectedCategory != null,
                               !selectedFiles.isEmpty(), busy);
     }
 
@@ -502,13 +529,13 @@ public class CourseMaterialController {
         }
     }
 
-    /** Returns the material from memory, loading it from the database only the first time. */
+    /** Returns the material from memory, asking the model (database) only the first time. */
     private List<MaterialItem> materialFor(Course course, Category category) {
         String key = cacheKey(course, category);
         List<MaterialItem> list = materialCache.get(key);
         if (list == null) {
             try {
-                list = new ArrayList<>(loadMaterialFromDatabase(course.getCode(), category));
+                list = new ArrayList<>(model.loadMaterial(course.getCode(), category));
             } catch (Exception ex) {
                 view.showError("Database Error",
                     "Could not load the previously uploaded material: " + describe(ex));
@@ -531,155 +558,15 @@ public class CourseMaterialController {
         return cause;
     }
 
-    /** A readable message for any error*/
+    /** A readable message for any error */
     private static String describe(Throwable t) {
         if (t == null) return "unknown error";
         return t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
     }
 
-    // ===================== DATABASE =====================
+    // ===================== CLOUD HOOK =====================
 
-    private Connection getConnection() throws SQLException {
-        Connection con = DBConnection.getConnection();
-        if (con == null || con.isClosed()) {
-            throw new SQLException("Database connection failed.");
-        }
-        return con;
-    }
-
- 
-    private List<Course> loadCoursesForTeacher(String teacherId) throws Exception {
-        List<Course> list = new ArrayList<>();
-
-        boolean allCourses = teacherId == null || teacherId.isEmpty();
-
-        String sql = "SELECT " + COURSE_ID_COL + ", " + COURSE_NAME_COL
-                   + " FROM " + COURSE_TABLE
-                   + (allCourses ? "" : " WHERE " + COURSE_TEACHER_COL + " = ?")
-                   + " ORDER BY " + COURSE_ID_COL;
-
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            if (!allCourses) {
-                ps.setString(1, teacherId);
-            }
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    list.add(new Course(rs.getString(COURSE_ID_COL), rs.getString(COURSE_NAME_COL)));
-                }
-            }
-        }
-        return list;
-    }
-
-   
-    private List<MaterialItem> loadMaterialFromDatabase(String courseId, Category category) throws Exception {
-        List<MaterialItem> list = new ArrayList<>();
-
-        String sql = "SELECT " + MAT_PATH_COL + ", " + MAT_DATE_COL
-                   + " FROM " + MATERIAL_TABLE
-                   + " WHERE " + MAT_COURSE_COL + " = ? AND " + MAT_CATEGORY_COL + " = ?"
-                   + " ORDER BY " + MAT_DATE_COL + " DESC, course_material_id DESC";
-
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, courseId);
-            ps.setString(2, category.name());
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String path = rs.getString(MAT_PATH_COL);
-                    Timestamp uploaded = rs.getTimestamp(MAT_DATE_COL);
-
-                    File file = new File(path == null ? "" : path);
-
-                    list.add(new MaterialItem(
-                        courseId,
-                        category,
-                        file.getName(),
-                        path == null ? "" : path,
-                        file.isFile() ? file.length() : -1,                 // -1 = file not found on disk
-                        uploaded == null ? null : uploaded.toLocalDateTime(),
-                        null,                                                // deadline is not stored in this table
-                        null));
-                }
-            }
-        }
-        return list;
-    }
-
-    
-    private void saveMaterialToDatabase(List<MaterialItem> items) throws Exception {
-
-        String materialSql = "INSERT INTO " + MATERIAL_TABLE
-            + " (" + MAT_CATEGORY_COL + ", " + MAT_DATE_COL + ", " + MAT_PATH_COL + ", " + MAT_COURSE_COL + ")"
-            + " VALUES (?, ?, ?, ?)";
-
-        String assignmentSql = "INSERT INTO assignment (title, due_date, course_id) VALUES (?, ?, ?)";
-
-        Connection con = getConnection();
-        boolean originalAutoCommit = con.getAutoCommit();
-        con.setAutoCommit(false);
-
-        try {
-            try (PreparedStatement material = con.prepareStatement(materialSql);
-                 PreparedStatement assignment = con.prepareStatement(assignmentSql)) {
-
-                boolean hasAssignments = false;
-
-                for (MaterialItem item : items) {
-
-                    material.setString(1, item.getCategory().name());
-                    material.setTimestamp(2, Timestamp.valueOf(item.getUploadedAt()));
-                    material.setString(3, item.getStoredPath());
-                    material.setString(4, item.getCourseCode());
-                    material.addBatch();
-
-                    if (SAVE_ASSIGNMENT_ROW
-                            && item.getCategory() == Category.ASSIGNMENTS
-                            && item.getDeadline() != null) {
-
-                        assignment.setString(1, titleFrom(item.getFileName()));
-                        assignment.setTimestamp(2, Timestamp.valueOf(item.getDeadline()));
-                        assignment.setString(3, item.getCourseCode());
-                        assignment.addBatch();
-                        hasAssignments = true;
-                    }
-                }
-
-                material.executeBatch();
-
-                if (hasAssignments) {
-                    assignment.executeBatch();
-                }
-            }
-
-            con.commit();
-
-        } catch (SQLException ex) {
-            con.rollback();
-            throw ex;
-
-        } finally {
-            con.setAutoCommit(originalAutoCommit);
-        }
-    }
-
-    /** Assignment title = file name without its extension, shortened to fit. */
-    private static String titleFrom(String fileName) {
-        int dot = fileName.lastIndexOf('.');
-        String title = dot > 0 ? fileName.substring(0, dot) : fileName;
-        return title.length() > MAX_TITLE_LENGTH ? title.substring(0, MAX_TITLE_LENGTH) : title;
-    }
-
-
-    /** "Teacher receives a notification that files have been uploaded". */
-    private void notifyTeacher(String teacherId, String message) throws Exception {
-        // TODO: INSERT INTO your notifications table, or send an email
-    }
-
-    
     private List<File> fetchFilesFromCloudStorage() throws Exception {
-        return Collections.emptyList();   //Todo: connect your cloud provider here
+        return Collections.emptyList();   // TODO: connect your cloud provider here
     }
 }

@@ -1,6 +1,9 @@
-package scr;
+package scr.View;
 
 import javax.swing.*;
+
+import scr.Controllers.FeedbackController;
+
 import java.awt.*;
 import java.io.File;
 import java.text.ParseException;

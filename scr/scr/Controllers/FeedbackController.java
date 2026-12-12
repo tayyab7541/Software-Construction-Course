@@ -1,8 +1,10 @@
-package scr;
+package scr.Controllers;
 
-import scr.ProvideFeedback.Assignment;
-import scr.ProvideFeedback.Course;
-import scr.ProvideFeedback.Submission;
+import scr.View.DBConnection;
+import scr.View.ProvideFeedback;
+import scr.View.ProvideFeedback.Assignment;
+import scr.View.ProvideFeedback.Course;
+import scr.View.ProvideFeedback.Submission;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingWorker;

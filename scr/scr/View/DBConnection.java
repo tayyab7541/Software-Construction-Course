@@ -1,5 +1,5 @@
 
-package scr;
+package scr.View;
 
 import java.sql.Connection;
 import java.sql.DriverManager;

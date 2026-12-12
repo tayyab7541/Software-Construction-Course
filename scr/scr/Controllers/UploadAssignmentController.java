@@ -1,7 +1,11 @@
 
-package scr;
+package scr.Controllers;
 
 import javax.swing.*;
+
+import scr.View.AssignmentItem;
+import scr.View.UploadAssignment;
+
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;

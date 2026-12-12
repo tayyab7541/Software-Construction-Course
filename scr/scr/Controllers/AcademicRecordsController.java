@@ -1,7 +1,11 @@
-package scr;
+package scr.Controllers;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+
+import scr.View.AcademicRecords;
+import scr.View.DBConnection;
+
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
