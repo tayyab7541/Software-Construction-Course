@@ -10,6 +10,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 
 import scr.Controllers.Teacher_UploadController;
+import scr.Controllers.UserSession;
 import scr.Model_classes.Teacher_Upload;
 import scr.Model_classes.Teacher_Upload.Category;
 import scr.Model_classes.Teacher_Upload.Course;
@@ -65,23 +66,21 @@ public class TeacherUploads extends JFrame {
 
     private final Teacher_UploadController controller;
 
-    /** Opens the screen with ALL courses (useful for testing). */
-    public TeacherUploads() {
-        this(null);
-    }
-
     /**
      * @param teacherId id of the signed-in teacher; only the courses whose teacher_id matches
-     *                  are listed. Pass null or "" to list every course.
+     *                  are listed.
      */
-    public TeacherUploads(String teacherId) {
+    public TeacherUploads(UserSession session) {
+        if (session == null) {
+            throw new IllegalArgumentException("An authenticated session is required.");
+        }
         setTitle("Upload Course Material");
         setSize(1000, 750);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout(10, 10));
 
-        controller = new Teacher_UploadController(this, teacherId);
+        controller = new Teacher_UploadController(this, session);
 
         // Heading
         JLabel heading = new JLabel("Upload Course Material", JLabel.CENTER);
@@ -457,7 +456,4 @@ public class TeacherUploads extends JFrame {
     }
 
     // ===================== MAIN =====================
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(TeacherUploads::new);
-    }
 }

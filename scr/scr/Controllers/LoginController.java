@@ -13,7 +13,11 @@ import scr.View.UploadAssignment;
 
 import javax.swing.JFrame;
 import javax.swing.SwingWorker;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 
@@ -25,13 +29,12 @@ public class LoginController {
 
     private final LoginScreen view;
     private final User_Login model = new User_Login();
+    private final List<JFrame> openScreens = new ArrayList<>();
 
     private Role selectedRole;      // role chosen on the first page (null when not on the login form)
     private boolean busy = false;   // true while a login check is running
 
-    // The user who is logged in (set after a successful login, cleared on logout)
-    private Role loggedRole;
-    private String loggedId;
+    private UserSession session;
 
     public LoginController(LoginScreen view) {
         this.view = view;
@@ -58,12 +61,14 @@ public class LoginController {
 
         final Role role = selectedRole;
         final String id = view.getIdInput();
-        final String password = view.getPasswordInput();
+        final char[] password = view.getPasswordInput();
 
-        if (id.isEmpty() || password.isEmpty()) {
+        if (id.isEmpty() || password.length == 0) {
+            Arrays.fill(password, '\0');
             view.showMessage("Please enter both your ID and your password.");
             return;
         }
+        view.clearPassword();
 
         busy = true;
         view.setBusy(true);
@@ -72,7 +77,11 @@ public class LoginController {
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws Exception {
-                return model.authenticate(role, id, password);   // controller -> model -> database
+                try {
+                    return model.authenticate(role, id, password);   // controller -> model -> database
+                } finally {
+                    Arrays.fill(password, '\0');
+                }
             }
 
             @Override
@@ -90,7 +99,8 @@ public class LoginController {
                     }
                 } catch (ExecutionException ex) {
                     view.setStatus("Could not log in.");
-                    view.showError("Database Error", "Could not check your login: " + describe(rootCause(ex)));
+                    view.showError("Database Error",
+                            "Could not verify your login. Check database configuration and apply migrations.");
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 }
@@ -102,8 +112,7 @@ public class LoginController {
 
     /** Shows the dashboard page with only the screens this role may use. */
     private void openDashboard(Role role, String id, String name) {
-        loggedRole = role;
-        loggedId = id;
+        session = new UserSession(role, id, name);
         selectedRole = null;                       // the login form is no longer active
 
         view.showDashboard(role, id, name);
@@ -115,9 +124,15 @@ public class LoginController {
 
     /** "Logout" button: forget the user and return to the three role buttons. */
     public void logout() {
-        loggedRole = null;
-        loggedId = null;
+        if (session != null) {
+            session.invalidate();
+        }
+        session = null;
         selectedRole = null;
+        for (JFrame screen : new ArrayList<>(openScreens)) {
+            screen.dispose();
+        }
+        openScreens.clear();
         view.showDeadlines(Collections.emptyList());
         view.showRoleButtons();
     }
@@ -126,9 +141,10 @@ public class LoginController {
 
     /** Loads the student's upcoming assignments in the background and shows them. */
     public void loadDeadlines() {
-        if (loggedRole != Role.STUDENT) return;
+        if (!requireRole(Role.STUDENT)) return;
 
-        final String studentId = loggedId;
+        final String studentId = session.getUserId();
+        final UserSession requestSession = session;
         view.setDeadlineStatus("Loading upcoming assignments...");
 
         new SwingWorker<List<AssignmentDeadline>, Void>() {
@@ -139,6 +155,7 @@ public class LoginController {
 
             @Override
             protected void done() {
+                if (session != requestSession) return;
                 try {
                     List<AssignmentDeadline> list = get();
                     view.showDeadlines(list);
@@ -159,26 +176,56 @@ public class LoginController {
 
     /** "Submit Assignment": the course comes from the assignment selected in the list. */
     public void openSubmitAssignment() {
+        if (!requireRole(Role.STUDENT)) return;
         AssignmentDeadline selected = view.getSelectedDeadline();
         if (selected == null) {
             view.showError("Select an Assignment",
                 "Please select an assignment from the \"Upcoming Assignments\" list first.");
             return;
         }
-        show(new UploadAssignment(loggedId, selected.getCourseId()));
+        show(new UploadAssignment(session, selected.getCourseId()));
     }
 
     // ===================== OPENING THE OTHER SCREENS =====================
     // The logged-in user's id is passed in, so nobody types an id by hand.
 
-    public void openAcademicRecords()      { show(new AcademicRecords(loggedId)); }   // student
-    public void openProvideFeedback()      { show(new ProvideFeedback(loggedId)); }   // teacher
-    public void openUploadCourseMaterial() { show(new TeacherUploads(loggedId)); }    // teacher
-    public void openManageStudents()       { show(new Manage_student()); }            // admin
-    public void openManageCourses()        { show(new ManageCourses()); }             // admin
+    public void openAcademicRecords() {
+        if (requireRole(Role.STUDENT)) show(new AcademicRecords(session));
+    }
+
+    public void openProvideFeedback() {
+        if (requireRole(Role.TEACHER)) show(new ProvideFeedback(session));
+    }
+
+    public void openUploadCourseMaterial() {
+        if (requireRole(Role.TEACHER)) show(new TeacherUploads(session));
+    }
+
+    public void openManageStudents() {
+        if (requireRole(Role.ADMIN)) show(new Manage_student(session));
+    }
+
+    public void openManageCourses() {
+        if (requireRole(Role.ADMIN)) show(new ManageCourses(session));
+    }
 
     private void show(JFrame screen) {
         screen.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        openScreens.add(screen);
+        screen.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                openScreens.remove(screen);
+            }
+        });
+    }
+
+    private boolean requireRole(Role expected) {
+        if (session != null && session.hasRole(expected)) {
+            return true;
+        }
+        view.showError("Access Denied", "This action is not available for your signed-in role.");
+        return false;
     }
 
     // ===================== HELPERS =====================

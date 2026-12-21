@@ -31,6 +31,26 @@ public class AssignmentItem {
         return assignmentId;
     }
 
+    public String getInstructions() {
+        return instructions;
+    }
+
+    public Timestamp getDeadline() {
+        return deadline;
+    }
+
+    public String getAllowedTypes() {
+        return allowedTypes;
+    }
+
+    public double getMaxFileSizeMB() {
+        return maxFileSizeMB;
+    }
+
+    public boolean isAllowLate() {
+        return allowLate;
+    }
+
     @Override
     public String toString() {
         return title;

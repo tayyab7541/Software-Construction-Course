@@ -1,6 +1,6 @@
 package scr.Model_classes;
 
-import scr.View.DBConnection;
+import scr.Database.DBConnection;
 
 import java.io.File;
 import java.sql.Connection;
@@ -32,6 +32,9 @@ public class Teacher_Upload {
 
     private static final boolean SAVE_ASSIGNMENT_ROW = true;
     private static final int MAX_TITLE_LENGTH = 100;
+    private static final String STUDENT_ALLOWED_TYPES =
+            "pdf,doc,docx,ppt,pptx,xls,xlsx,csv,txt,zip,png,jpg,jpeg,mp4";
+    private static final double STUDENT_MAX_FILE_SIZE_MB = 25.0;
 
     // ===================== DATABASE =====================
 
@@ -43,23 +46,26 @@ public class Teacher_Upload {
         return con;
     }
 
-    /** Loads the distinct semesters of one teacher's courses (or of all courses if teacherId is null/empty). */
+    private static void requireTeacherId(String teacherId) {
+        if (teacherId == null || teacherId.trim().isEmpty()) {
+            throw new IllegalArgumentException("An authenticated teacher ID is required.");
+        }
+    }
+
+    /** Loads the distinct semesters of one teacher's courses. */
     public List<String> loadSemesters(String teacherId) throws Exception {
         List<String> list = new ArrayList<>();
-
-        boolean allCourses = teacherId == null || teacherId.isEmpty();
+        requireTeacherId(teacherId);
 
         String sql = "SELECT DISTINCT " + COURSE_SEMESTER_COL
                    + " FROM " + COURSE_TABLE
                    + " WHERE " + COURSE_SEMESTER_COL + " IS NOT NULL"
-                   + (allCourses ? "" : " AND " + COURSE_TEACHER_COL + " = ?")
+                   + " AND " + COURSE_TEACHER_COL + " = ?"
                    + " ORDER BY " + COURSE_SEMESTER_COL;
 
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            if (!allCourses) {
-                ps.setString(1, teacherId);
-            }
+        try (Connection con = getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, teacherId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(rs.getString(COURSE_SEMESTER_COL));
@@ -69,24 +75,21 @@ public class Teacher_Upload {
         return list;
     }
 
-    /** Loads the courses of one semester for one teacher (or for all teachers if teacherId is null/empty). */
+    /** Loads the courses of one semester for one teacher. */
     public List<Course> loadCourses(String teacherId, String semester) throws Exception {
         List<Course> list = new ArrayList<>();
-
-        boolean allCourses = teacherId == null || teacherId.isEmpty();
+        requireTeacherId(teacherId);
 
         String sql = "SELECT " + COURSE_ID_COL + ", " + COURSE_NAME_COL
                    + " FROM " + COURSE_TABLE
                    + " WHERE " + COURSE_SEMESTER_COL + " = ?"
-                   + (allCourses ? "" : " AND " + COURSE_TEACHER_COL + " = ?")
+                   + " AND " + COURSE_TEACHER_COL + " = ?"
                    + " ORDER BY " + COURSE_ID_COL;
 
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
+        try (Connection con = getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, semester);
-            if (!allCourses) {
-                ps.setString(2, teacherId);
-            }
+            ps.setString(2, teacherId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(new Course(rs.getString(COURSE_ID_COL), rs.getString(COURSE_NAME_COL)));
@@ -97,18 +100,23 @@ public class Teacher_Upload {
     }
 
     /** Loads the previously uploaded material of a course and category (newest first). */
-    public List<MaterialItem> loadMaterial(String courseId, Category category) throws Exception {
+    public List<MaterialItem> loadMaterial(String courseId, Category category, String teacherId)
+            throws Exception {
         List<MaterialItem> list = new ArrayList<>();
+        requireTeacherId(teacherId);
 
-        String sql = "SELECT " + MAT_PATH_COL + ", " + MAT_DATE_COL
-                   + " FROM " + MATERIAL_TABLE
-                   + " WHERE " + MAT_COURSE_COL + " = ? AND " + MAT_CATEGORY_COL + " = ?"
-                   + " ORDER BY " + MAT_DATE_COL + " DESC, course_material_id DESC";
+        String sql = "SELECT m." + MAT_PATH_COL + ", m." + MAT_DATE_COL
+                   + " FROM " + MATERIAL_TABLE + " m JOIN " + COURSE_TABLE
+                   + " c ON c." + COURSE_ID_COL + " = m." + MAT_COURSE_COL
+                   + " WHERE m." + MAT_COURSE_COL + " = ? AND m." + MAT_CATEGORY_COL + " = ?"
+                   + " AND c." + COURSE_TEACHER_COL + " = ?"
+                   + " ORDER BY m." + MAT_DATE_COL + " DESC, m.course_material_id DESC";
 
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
+        try (Connection con = getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, courseId);
             ps.setString(2, category.name());
+            ps.setString(3, teacherId);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -133,59 +141,80 @@ public class Teacher_Upload {
     }
 
     /** Saves all items in ONE transaction (all or nothing). */
-    public void saveMaterial(List<MaterialItem> items) throws Exception {
+    public void saveMaterial(List<MaterialItem> items, String teacherId) throws Exception {
+        requireTeacherId(teacherId);
+        if (items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("At least one material item is required.");
+        }
 
         String materialSql = "INSERT INTO " + MATERIAL_TABLE
             + " (" + MAT_CATEGORY_COL + ", " + MAT_DATE_COL + ", " + MAT_PATH_COL + ", " + MAT_COURSE_COL + ")"
             + " VALUES (?, ?, ?, ?)";
 
-        String assignmentSql = "INSERT INTO assignment (title, due_date, course_id) VALUES (?, ?, ?)";
+        String assignmentSql = "INSERT INTO assignments "
+                + "(title, instructions, deadline, allowed_file_types, max_file_size_mb, allow_late, course_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String ownershipSql = "SELECT 1 FROM course WHERE course_id = ? AND "
+                + COURSE_TEACHER_COL + " = ?";
 
-        Connection con = getConnection();
-        boolean originalAutoCommit = con.getAutoCommit();
-        con.setAutoCommit(false);
+        try (Connection con = getConnection()) {
+            boolean originalAutoCommit = con.getAutoCommit();
+            con.setAutoCommit(false);
 
-        try {
-            try (PreparedStatement material = con.prepareStatement(materialSql);
-                 PreparedStatement assignment = con.prepareStatement(assignmentSql)) {
+            try {
+                try (PreparedStatement ownership = con.prepareStatement(ownershipSql);
+                     PreparedStatement material = con.prepareStatement(materialSql);
+                     PreparedStatement assignment = con.prepareStatement(assignmentSql)) {
 
-                boolean hasAssignments = false;
+                    boolean hasAssignments = false;
 
-                for (MaterialItem item : items) {
+                    for (MaterialItem item : items) {
+                        ownership.setString(1, item.getCourseCode());
+                        ownership.setString(2, teacherId);
+                        try (ResultSet rs = ownership.executeQuery()) {
+                            if (!rs.next()) {
+                                throw new SQLException("You are not authorized to upload to this course.");
+                            }
+                        }
 
-                    material.setString(1, item.getCategory().name());
-                    material.setTimestamp(2, Timestamp.valueOf(item.getUploadedAt()));
-                    material.setString(3, item.getStoredPath());
-                    material.setString(4, item.getCourseCode());
-                    material.addBatch();
+                        material.setString(1, item.getCategory().name());
+                        material.setTimestamp(2, Timestamp.valueOf(item.getUploadedAt()));
+                        material.setString(3, item.getStoredPath());
+                        material.setString(4, item.getCourseCode());
+                        material.addBatch();
 
-                    if (SAVE_ASSIGNMENT_ROW
-                            && item.getCategory() == Category.ASSIGNMENTS
-                            && item.getDeadline() != null) {
+                        if (SAVE_ASSIGNMENT_ROW
+                                && item.getCategory() == Category.ASSIGNMENTS
+                                && item.getDeadline() != null) {
 
-                        assignment.setString(1, titleFrom(item.getFileName()));
-                        assignment.setTimestamp(2, Timestamp.valueOf(item.getDeadline()));
-                        assignment.setString(3, item.getCourseCode());
-                        assignment.addBatch();
-                        hasAssignments = true;
+                            assignment.setString(1, titleFrom(item.getFileName()));
+                            assignment.setString(2, item.getInstructions());
+                            assignment.setTimestamp(3, Timestamp.valueOf(item.getDeadline()));
+                            assignment.setString(4, STUDENT_ALLOWED_TYPES);
+                            assignment.setDouble(5, STUDENT_MAX_FILE_SIZE_MB);
+                            assignment.setBoolean(6, false);
+                            assignment.setString(7, item.getCourseCode());
+                            assignment.addBatch();
+                            hasAssignments = true;
+                        }
+                    }
+
+                    material.executeBatch();
+
+                    if (hasAssignments) {
+                        assignment.executeBatch();
                     }
                 }
 
-                material.executeBatch();
+                con.commit();
 
-                if (hasAssignments) {
-                    assignment.executeBatch();
-                }
+            } catch (SQLException ex) {
+                con.rollback();
+                throw ex;
+
+            } finally {
+                con.setAutoCommit(originalAutoCommit);
             }
-
-            con.commit();
-
-        } catch (SQLException ex) {
-            con.rollback();
-            throw ex;
-
-        } finally {
-            con.setAutoCommit(originalAutoCommit);
         }
     }
 

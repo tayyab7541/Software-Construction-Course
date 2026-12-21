@@ -8,7 +8,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
-import scr.View.DBConnection;
+import scr.Database.DBConnection;
 
 /**
  * Student model. Holds the student data and performs all database operations
@@ -96,41 +96,6 @@ public class Student {
                 ps.setString(1, MAX_SEMESTERS_KEY);
                 ps.setString(2, String.valueOf(value));
                 ps.executeUpdate();
-            }
-        }
-    }
-
-    // -------------------- DATABASE: ADMIN AUTHENTICATION --------------------
-
-    /** Simple holder for the logged-in admin's details. */
-    public static class AdminInfo {
-        private final int id;
-        private final String name;
-        private final String role;
-
-        public AdminInfo(int id, String name, String role) {
-            this.id = id;
-            this.name = name;
-            this.role = role;
-        }
-
-        public int getId() { return id; }
-        public String getName() { return name; }
-        public String getRole() { return role; }
-    }
-
-    /** Returns the matching admin, or null if the secret code is wrong. */
-    public static AdminInfo authenticateAdmin(String secretCode) throws SQLException {
-        String sql = "SELECT admin_id, admin_name, admin_role FROM admin WHERE secret_code = ? LIMIT 1";
-        try (Connection con = DBConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, secretCode);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return null;
-                return new AdminInfo(
-                        rs.getInt("admin_id"),
-                        rs.getString("admin_name"),
-                        rs.getString("admin_role"));
             }
         }
     }

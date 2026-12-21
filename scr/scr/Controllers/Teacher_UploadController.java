@@ -4,6 +4,7 @@ import scr.Model_classes.Teacher_Upload;
 import scr.Model_classes.Teacher_Upload.Category;
 import scr.Model_classes.Teacher_Upload.Course;
 import scr.Model_classes.Teacher_Upload.MaterialItem;
+import scr.Model_classes.User_Login.Role;
 import scr.View.TeacherUploads;
 
 import javax.swing.SwingWorker;
@@ -66,9 +67,12 @@ public class Teacher_UploadController {
     // Material already loaded from the model, keyed by "courseId|CATEGORY"
     private final Map<String, List<MaterialItem>> materialCache = new HashMap<>();
 
-    public Teacher_UploadController(TeacherUploads view, String teacherId) {
+    public Teacher_UploadController(TeacherUploads view, UserSession session) {
+        if (session == null || !session.hasRole(Role.TEACHER)) {
+            throw new IllegalArgumentException("Faculty access is required.");
+        }
         this.view = view;
-        this.teacherId = teacherId == null ? "" : teacherId.trim();
+        this.teacherId = session.getUserId();
     }
 
     // ===================== STARTUP =====================
@@ -431,7 +435,7 @@ public class Teacher_UploadController {
                             target.toString(), Files.size(target), now, itemDeadline, itemInstructions));
                     }
 
-                    model.saveMaterial(items);   // controller -> model -> database (one transaction)
+                    model.saveMaterial(items, teacherId); // model verifies course ownership in the transaction
 
                     // The upload already succeeded; a failed notification must not undo it
                     try {
@@ -535,7 +539,7 @@ public class Teacher_UploadController {
         List<MaterialItem> list = materialCache.get(key);
         if (list == null) {
             try {
-                list = new ArrayList<>(model.loadMaterial(course.getCode(), category));
+                list = new ArrayList<>(model.loadMaterial(course.getCode(), category, teacherId));
             } catch (Exception ex) {
                 view.showError("Database Error",
                     "Could not load the previously uploaded material: " + describe(ex));

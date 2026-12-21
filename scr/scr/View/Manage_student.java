@@ -9,6 +9,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 
 import scr.Controllers.StudentController;
+import scr.Controllers.UserSession;
 import scr.Model_classes.Student;
 
 import java.awt.*;
@@ -50,7 +51,7 @@ public class Manage_student extends JFrame {
     private boolean updatingDepartments = false;
     private final StudentController controller;
 
-    public Manage_student() {
+    public Manage_student(UserSession session) {
         setTitle("Manage Department Students");
         setSize(1000, 800);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -72,7 +73,7 @@ public class Manage_student extends JFrame {
         departmentBox.setSelectedIndex(0);
         departmentBox.setMaximumRowCount(15);
 
-        controller = new StudentController(this);
+        controller = new StudentController(this, session);
 
         JLabel heading = new JLabel("Manage Department Students", JLabel.CENTER);
         heading.setFont(new Font("Arial", Font.BOLD, 24));
@@ -133,12 +134,8 @@ public class Manage_student extends JFrame {
             @Override public void windowClosing(WindowEvent e) { controller.flushNow(); }
         });
 
-        if (controller.authenticate()) {
-            controller.init();
-            setVisible(true);
-        } else {
-            dispose();
-        }
+        controller.init();
+        setVisible(true);
     }
 
     private void installInputFilters() {
@@ -351,13 +348,6 @@ public class Manage_student extends JFrame {
                 JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
     }
 
-    public char[] askSecretWord(String prompt) {
-        JPasswordField field = new JPasswordField(15);
-        int result = JOptionPane.showConfirmDialog(this, new Object[]{prompt, field},
-                "Admin Authentication", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        return result == JOptionPane.OK_OPTION ? field.getPassword() : null;
-    }
-
     /** Shows a dropdown of the given departments; returns the chosen one, or null if cancelled. */
     public String askDepartmentToRemove(List<String> options) {
         JComboBox<String> box = new JComboBox<>(options.toArray(new String[0]));
@@ -372,7 +362,4 @@ public class Manage_student extends JFrame {
     public void focusEmailField() { emailField.requestFocusInWindow(); }
     public void focusNewDepartmentField() { newDepartmentField.requestFocusInWindow(); }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(Manage_student::new);
-    }
 }

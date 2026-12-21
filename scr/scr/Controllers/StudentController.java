@@ -7,10 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import javax.swing.SwingUtilities;
-
 import scr.View.Manage_student;
 import scr.Model_classes.Student;
+import scr.Model_classes.User_Login.Role;
 
 public class StudentController {
 
@@ -31,7 +30,6 @@ public class StudentController {
         "Management Sciences"
     };
 
-    private static final int MAX_AUTH_ATTEMPTS = 3;
     private static final Pattern ID_PATTERN = Pattern.compile("[0-9]{10}");
     private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z]+( [A-Za-z]+)*");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
@@ -51,46 +49,18 @@ public class StudentController {
     private int viewSemester = 1;
     private int maxSemesters = DEFAULT_MAX_SEMESTERS;
 
-    public StudentController(Manage_student view) {
-        this.view = view;
-    }
-
-    // -------------------- ADMIN AUTHENTICATION --------------------
-
-    public boolean authenticate() {
-        for (int attempt = 1; attempt <= MAX_AUTH_ATTEMPTS; attempt++) {
-            char[] secret = view.askSecretWord(attempt == 1
-                    ? "Enter your admin secret code:"
-                    : "Incorrect secret code. Attempt " + attempt + " of " + MAX_AUTH_ATTEMPTS
-                      + ".\nEnter your admin secret code:");
-            if (secret == null) return false;
-
-            Student.AdminInfo admin;
-            try {
-                admin = Student.authenticateAdmin(new String(secret));
-            } catch (SQLException ex) {
-                view.showError("Database Connection Error",
-                        "Could not verify admin credentials. Check MySQL and DB settings.\n" + ex.getMessage());
-                return false;
-            } finally {
-                java.util.Arrays.fill(secret, '\0');
-            }
-
-            if (admin != null) {
-                loggedInAdminId = admin.getId();
-                loggedInAdminName = admin.getName();
-                loggedInAdminRole = admin.getRole();
-                view.showMessage("Welcome " + loggedInAdminName + " (" + loggedInAdminRole + ").");
-                return true;
-            }
+    public StudentController(Manage_student view, UserSession session) {
+        if (session == null || !session.hasRole(Role.ADMIN)) {
+            throw new IllegalArgumentException("Administrator access is required.");
         }
-        view.showError("Access Denied", "Incorrect secret code. Too many failed attempts.");
-        return false;
-    }
-
-    // Retina hardware is not connected. This remains a clearly marked demo step.
-    private boolean verifyRetinaScan() {
-        return true;
+        this.view = view;
+        try {
+            loggedInAdminId = Integer.parseInt(session.getUserId());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("The administrator ID must be numeric.", ex);
+        }
+        loggedInAdminName = session.getDisplayName();
+        loggedInAdminRole = session.getRole().getLabel();
     }
 
     // -------------------- STARTUP / INPUT --------------------

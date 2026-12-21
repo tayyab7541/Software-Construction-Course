@@ -5,12 +5,17 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 import scr.Controllers.AcademicRecordsController;
+import scr.Controllers.UserSession;
+import scr.Model_classes.AcademicRecord;
 
 import java.awt.*;
 import java.awt.print.PrinterException;
 import java.text.MessageFormat;
+import java.util.List;
 
 public class AcademicRecords extends JFrame {
+
+    private static final String ALL_RECORDS = "All Records";
 
     private final Font labelFont = new Font("Arial", Font.BOLD, 14);
 
@@ -29,15 +34,11 @@ public class AcademicRecords extends JFrame {
 
     private AcademicRecordsController controller;
 
-    // Opens the screen showing records for all students
-    public AcademicRecords() {
-        this(null);
-    }
-
-    // Opens the screen showing records for the given student
-    public AcademicRecords(String studentId) {
-
-        controller = new AcademicRecordsController(this, studentId);
+    public AcademicRecords(UserSession session) {
+        if (session == null) {
+            throw new IllegalArgumentException("An authenticated session is required.");
+        }
+        controller = new AcademicRecordsController(this, session);
 
         setTitle("View Academic Records");
         setSize(1000, 700);
@@ -170,8 +171,8 @@ public class AcademicRecords extends JFrame {
 
         // ================= INITIALIZATION =================
 
-        setVisible(true);
         controller.init();      // loads student list + shows records by default
+        setVisible(true);
     }
 
     // ================= FORM ROW HELPER =================
@@ -202,12 +203,7 @@ public class AcademicRecords extends JFrame {
     private void printRecords() {
 
         if (recordsModel.getRowCount() == 0) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "There are no academic records to print.",
-                    "No Records",
-                    JOptionPane.WARNING_MESSAGE
-            );
+            showWarning("There are no academic records to print.", "No Records");
             return;
         }
 
@@ -231,17 +227,65 @@ public class AcademicRecords extends JFrame {
             );
 
         } catch (PrinterException ex) {
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Printing failed: " + ex.getMessage(),
-                    "Print Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            showError("Printing failed: " + ex.getMessage(), "Print Error");
         }
     }
 
-    // ================= HELPERS =================
+    // ================= DISPLAY METHODS (called by the controller) =================
+
+    public void setSelectedStudentId(String id) {
+        studentBox.setSelectedItem(id);
+    }
+
+    // Replaces the student list; keeps whatever is currently typed/selected
+    public void setStudentIds(List<String> ids) {
+        String keep = getSelectedStudentId();
+        studentBox.removeAllItems();
+        studentBox.addItem("");                 // blank = all students
+        for (String id : ids) {
+            studentBox.addItem(id);
+        }
+        studentBox.setSelectedItem(keep);
+    }
+
+    public void restrictToStudent(String studentId) {
+        studentBox.removeAllItems();
+        studentBox.addItem(studentId);
+        studentBox.setSelectedItem(studentId);
+        studentBox.setEditable(false);
+    }
+
+    public void setRecordIds(List<String> ids) {
+        recordBox.removeAllItems();
+        recordBox.addItem(ALL_RECORDS);
+        for (String id : ids) {
+            recordBox.addItem(id);
+        }
+        recordBox.setSelectedItem(ALL_RECORDS);
+    }
+
+    public String getSelectedRecordId() {
+        return (String) recordBox.getSelectedItem();
+    }
+
+    public void showRecords(List<AcademicRecord> records) {
+        recordsModel.setRowCount(0);
+        for (AcademicRecord r : records) {
+            recordsModel.addRow(r.toRow());
+        }
+    }
+
+    public void setCgpa(String text)        { cgpaField.setText(text); }
+    public void setStatus(String text)      { statusLabel.setText(text); }
+    public void setFetchEnabled(boolean on) { fetchButton.setEnabled(on); }
+
+    public void showWarning(String message, String title) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.WARNING_MESSAGE);
+    }
+
+    public void showError(String message, String title) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
+    }
 
     // Text currently in the Student ID box (typed or selected), trimmed
     public String getSelectedStudentId() {

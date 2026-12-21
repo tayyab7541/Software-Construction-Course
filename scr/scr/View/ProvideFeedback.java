@@ -1,15 +1,18 @@
 package scr.View;
 
-import javax.swing.*;
-
 import scr.Controllers.FeedbackController;
+import scr.Controllers.UserSession;
+import scr.Model_classes.FeedbackModel;
+import scr.Model_classes.FeedbackModel.Assignment;
+import scr.Model_classes.FeedbackModel.Course;
+import scr.Model_classes.FeedbackModel.Submission;
 
+import javax.swing.*;
 import java.awt.*;
-import java.io.File;
 import java.text.ParseException;
-import java.util.Collections;
 import java.util.List;
 
+/** VIEW: Swing UI only. Displays data and forwards user actions to the controller. */
 public class ProvideFeedback extends JFrame {
 
     // ================= FONTS =================
@@ -17,33 +20,31 @@ public class ProvideFeedback extends JFrame {
     private final Font labelFont = new Font("Arial", Font.BOLD, 14);
     private final Font headingFont = new Font("Arial", Font.BOLD, 24);
 
+    // ================= PLACEHOLDERS (UI only) =================
+
+    private final Course coursePlaceholder = new Course("", "-- Select Course --");
+    private final Assignment assignmentPlaceholder = new Assignment(0, "", "-- Select Assignment --");
+
     // ================= UI COMPONENTS =================
 
     private final JComboBox<Course> courseBox = new JComboBox<>();
     private final JComboBox<Assignment> assignmentBox = new JComboBox<>();
 
-    // Submission list used by Back and Next navigation
-    private final DefaultListModel<Submission> submissionModel =
-            new DefaultListModel<>();
-
-    private final JList<Submission> submissionList =
-            new JList<>(submissionModel);
+    private final DefaultListModel<Submission> submissionModel = new DefaultListModel<>();
+    private final JList<Submission> submissionList = new JList<>(submissionModel);
 
     private final JTextField studentField = new JTextField();
-
     private final JTextArea submissionDetails = new JTextArea();
     private final JTextArea commentsArea = new JTextArea();
 
     private final JSpinner marksSpinner =
-            new JSpinner(new SpinnerNumberModel(0, 0, 100, 1));
+            new JSpinner(new SpinnerNumberModel(0, FeedbackModel.MIN_MARKS, FeedbackModel.MAX_MARKS, 1));
 
     private final JButton previousButton;
     private final JButton submitButton;
     private final JButton nextButton;
 
-    private final JLabel counterLabel =
-            new JLabel("No student selected", JLabel.CENTER);
-
+    private final JLabel counterLabel = new JLabel("No student selected", JLabel.CENTER);
     private final JLabel statusLabel = new JLabel(" ");
 
     private boolean suppressEvents = false;
@@ -55,7 +56,10 @@ public class ProvideFeedback extends JFrame {
 
     // ================= CONSTRUCTOR =================
 
-    public ProvideFeedback(String teacherId) {
+    public ProvideFeedback(UserSession session) {
+        if (session == null) {
+            throw new IllegalArgumentException("An authenticated session is required.");
+        }
 
         setTitle("Provide Assignment Feedback");
         setSize(1000, 700);
@@ -64,22 +68,37 @@ public class ProvideFeedback extends JFrame {
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
 
-        controller = new FeedbackController(this, teacherId);
-
-        // ---------- TITLE ----------
+        controller = new FeedbackController(this, new FeedbackModel(), session);
 
         JLabel heading = new JLabel("Provide Assignment Feedback", JLabel.CENTER);
         heading.setFont(headingFont);
         heading.setBorder(BorderFactory.createEmptyBorder(25, 0, 10, 0));
-
         add(heading, BorderLayout.NORTH);
-
-        // ---------- FORM ----------
 
         JPanel form = new JPanel(new GridBagLayout());
 
         styleComponent(courseBox);
         styleComponent(assignmentBox);
+
+        courseBox.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (value == coursePlaceholder) setText(coursePlaceholder.getTitle());
+                return this;
+            }
+        });
+
+        assignmentBox.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (value == assignmentPlaceholder) setText(assignmentPlaceholder.getTitle());
+                return this;
+            }
+        });
 
         studentField.setEditable(false);
         studentField.setFont(new Font("Arial", Font.PLAIN, 14));
@@ -109,8 +128,6 @@ public class ProvideFeedback extends JFrame {
         addRow(form, 4, "Teacher Comments:", commentsScroll);
         addRow(form, 5, "Assign Grade / Points:", marksSpinner);
 
-        // ---------- STUDENT COUNTER ----------
-
         counterLabel.setFont(labelFont);
 
         GridBagConstraints counterGbc = new GridBagConstraints();
@@ -119,10 +136,7 @@ public class ProvideFeedback extends JFrame {
         counterGbc.gridwidth = 2;
         counterGbc.insets = new Insets(15, 10, 5, 10);
         counterGbc.anchor = GridBagConstraints.CENTER;
-
         form.add(counterLabel, counterGbc);
-
-        // ---------- BUTTONS ----------
 
         previousButton = makeButton("◀ Back");
         submitButton = makeButton("Submit Feedback");
@@ -143,26 +157,16 @@ public class ProvideFeedback extends JFrame {
         buttonGbc.gridwidth = 2;
         buttonGbc.insets = new Insets(10, 10, 15, 10);
         buttonGbc.anchor = GridBagConstraints.CENTER;
-
         form.add(buttonPanel, buttonGbc);
-
-        // ---------- CENTER WRAPPER ----------
 
         JPanel centerWrapper = new JPanel(new GridBagLayout());
         centerWrapper.add(form);
-
         add(centerWrapper, BorderLayout.CENTER);
-
-        // ---------- STATUS ----------
 
         statusLabel.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
         add(statusLabel, BorderLayout.SOUTH);
 
-        // ---------- LISTENERS ----------
-
         attachListeners();
-
-        // ---------- CONTROLLER INITIALIZATION ----------
 
         controller.init();
 
@@ -210,58 +214,45 @@ public class ProvideFeedback extends JFrame {
     private void attachListeners() {
 
         courseBox.addActionListener(e -> {
-            if (!suppressEvents) {
-                controller.onCourseChanged();
-            }
+            if (!suppressEvents) controller.onCourseChanged();
         });
 
         assignmentBox.addActionListener(e -> {
-            if (!suppressEvents) {
-                controller.onAssignmentChanged();
-            }
+            if (!suppressEvents) controller.onAssignmentChanged();
         });
 
         submissionList.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && !suppressEvents) {
-                controller.onSubmissionSelected();
-            }
+            if (!e.getValueIsAdjusting() && !suppressEvents) controller.onSubmissionSelected();
         });
 
+        // Back / Next only move the list selection (pure UI navigation)
         previousButton.addActionListener(e -> {
-
             int index = submissionList.getSelectedIndex();
-
             if (index > 0) {
                 submissionList.setSelectedIndex(index - 1);
                 submissionList.ensureIndexIsVisible(index - 1);
             }
         });
 
-        submitButton.addActionListener(e -> controller.submitFeedback());
-
         nextButton.addActionListener(e -> {
-
             int index = submissionList.getSelectedIndex();
-
             if (index >= 0 && index < submissionModel.size() - 1) {
                 submissionList.setSelectedIndex(index + 1);
                 submissionList.ensureIndexIsVisible(index + 1);
             }
         });
+
+        submitButton.addActionListener(e -> controller.submitFeedback());
     }
 
-    // ================= GETTERS =================
+    // ================= INPUT (read by controller) =================
 
     public Course getSelectedCourse() {
-        return courseBox.getSelectedIndex() <= 0
-                ? null
-                : (Course) courseBox.getSelectedItem();
+        return courseBox.getSelectedIndex() <= 0 ? null : (Course) courseBox.getSelectedItem();
     }
 
     public Assignment getSelectedAssignment() {
-        return assignmentBox.getSelectedIndex() <= 0
-                ? null
-                : (Assignment) assignmentBox.getSelectedItem();
+        return assignmentBox.getSelectedIndex() <= 0 ? null : (Assignment) assignmentBox.getSelectedItem();
     }
 
     public Submission getSelectedSubmission() {
@@ -272,75 +263,52 @@ public class ProvideFeedback extends JFrame {
         return commentsArea.getText().trim();
     }
 
-    // Returns -1 when the typed value cannot be read (rejected by validation)
+    // Returns -1 when the typed value cannot be read (rejected by the model's validation)
     public int getMarksInput() {
-
         try {
-            marksSpinner.commitEdit();      // accept a value typed but not yet committed
+            marksSpinner.commitEdit();
         } catch (ParseException ex) {
             return -1;
         }
-
         return ((Number) marksSpinner.getValue()).intValue();
     }
 
-    // ================= UI UPDATES =================
+    // ================= OUTPUT (called by controller) =================
 
     public void setCourses(List<Course> courses) {
-
         suppressEvents = true;
-
         courseBox.removeAllItems();
-        courseBox.addItem(Course.PLACEHOLDER);
-
-        for (Course c : courses) {
-            courseBox.addItem(c);
-        }
-
+        courseBox.addItem(coursePlaceholder);
+        for (Course c : courses) courseBox.addItem(c);
         courseBox.setSelectedIndex(0);
-
         suppressEvents = false;
     }
 
     public void setAssignments(List<Assignment> assignments) {
-
         suppressEvents = true;
-
         assignmentBox.removeAllItems();
-        assignmentBox.addItem(Assignment.PLACEHOLDER);
-
-        for (Assignment a : assignments) {
-            assignmentBox.addItem(a);
-        }
-
+        assignmentBox.addItem(assignmentPlaceholder);
+        for (Assignment a : assignments) assignmentBox.addItem(a);
         assignmentBox.setSelectedIndex(0);
-
         suppressEvents = false;
     }
 
     public void showSubmissions(List<Submission> submissions) {
 
+        suppressEvents = true;
         submissionModel.clear();
-
-        for (Submission s : submissions) {
-            submissionModel.addElement(s);
-        }
-
+        for (Submission s : submissions) submissionModel.addElement(s);
         submissionList.clearSelection();
+        suppressEvents = false;
 
         studentField.setText("");
-
-        submissionDetails.setText(
-                submissions.isEmpty()
-                        ? "No submissions available."
-                        : "Select a student's submission."
-        );
-
+        submissionDetails.setText(submissions.isEmpty()
+                ? "No submissions available."
+                : "Select a student's submission.");
         counterLabel.setText("No student selected");
-
         clearFeedbackFields();
 
-        // Automatically select the first submission
+        // Automatically select the first submission (fires the listener -> controller)
         if (!submissionModel.isEmpty()) {
             submissionList.setSelectedIndex(0);
         }
@@ -350,9 +318,7 @@ public class ProvideFeedback extends JFrame {
 
     public void showSubmissionDetails(Submission submission) {
 
-        if (submission == null) {
-            return;
-        }
+        if (submission == null) return;
 
         studentField.setText(submission.getStudentName());
 
@@ -361,17 +327,13 @@ public class ProvideFeedback extends JFrame {
                 + "\nStudent ID: " + submission.getStudentId()
                 + "\nFile Name: " + submission.getFileName()
                 + "\nFile Path: " + submission.getFilePath()
-                + "\nSubmission Path: " + submission.getSubmissionPath()
+                + "\nSubmission Date: " + submission.getSubmissionDate()
         );
-
         submissionDetails.setCaretPosition(0);
 
         int index = submissionList.getSelectedIndex();
-
         if (index >= 0) {
-            counterLabel.setText(
-                    "Student " + (index + 1) + " of " + submissionModel.size()
-            );
+            counterLabel.setText("Student " + (index + 1) + " of " + submissionModel.size());
         }
 
         updateNavigationButtons();
@@ -382,34 +344,25 @@ public class ProvideFeedback extends JFrame {
         marksSpinner.setValue(0);
     }
 
-    // Shows previously saved feedback for the selected submission
     public void setFeedback(String comments, int marks) {
-
         commentsArea.setText(comments == null ? "" : comments);
         commentsArea.setCaretPosition(0);
-
-        marksSpinner.setValue(Math.max(0, Math.min(100, marks)));
+        marksSpinner.setValue(Math.max(FeedbackModel.MIN_MARKS, Math.min(FeedbackModel.MAX_MARKS, marks)));
     }
 
     public void resetAssignment() {
-
-        setAssignments(Collections.emptyList());
-        showSubmissions(Collections.emptyList());
-
+        setAssignments(java.util.Collections.<Assignment>emptyList());
+        showSubmissions(java.util.Collections.<Submission>emptyList());
         studentField.setText("");
         submissionDetails.setText("Select a course and assignment to view submissions.");
         counterLabel.setText("No student selected");
-
         updateNavigationButtons();
     }
 
     // ================= CONTROL STATES =================
 
-    public void setControlStates(
-            boolean courseSelected,
-            boolean assignmentSelected,
-            boolean submissionSelected,
-            boolean busy) {
+    public void setControlStates(boolean courseSelected, boolean assignmentSelected,
+                                 boolean submissionSelected, boolean busy) {
 
         busyState = busy;
 
@@ -427,27 +380,22 @@ public class ProvideFeedback extends JFrame {
 
         int index = submissionList.getSelectedIndex();
 
-        boolean validSelection =
-                courseBox.getSelectedIndex() > 0
+        boolean validSelection = courseBox.getSelectedIndex() > 0
                 && assignmentBox.getSelectedIndex() > 0;
 
         previousButton.setEnabled(validSelection && index > 0 && !busyState);
 
-        nextButton.setEnabled(
-                validSelection
+        nextButton.setEnabled(validSelection
                 && index >= 0
                 && index < submissionModel.size() - 1
-                && !busyState
-        );
+                && !busyState);
     }
 
-    // ================= STATUS =================
+    // ================= STATUS & DIALOGS =================
 
     public void setStatus(String text) {
         statusLabel.setText(text);
     }
-
-    // ================= DIALOGS =================
 
     public void showMessage(String message) {
         JOptionPane.showMessageDialog(this, message);
@@ -457,141 +405,13 @@ public class ProvideFeedback extends JFrame {
         JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
     }
 
-    // ================= MODEL CLASSES =================
-
-    public static class Course {
-
-        static final Course PLACEHOLDER = new Course("", "-- Select Course --");
-
-        private final String id;
-        private final String name;
-
-        public Course(String id, String name) {
-            this.id = id;
-            this.name = name;
-        }
-
-        public String getId() {
-            return id;
-        }
-
-        // Kept for compatibility with older code
-        public String getCode() {
-            return id;
-        }
-
-        public String getName() {
-            return name;
-        }
-
-        @Override
-        public String toString() {
-            return id.isEmpty() ? name : id + " - " + name;
-        }
-    }
-
-    public static class Assignment {
-
-        static final Assignment PLACEHOLDER =
-                new Assignment(0, "", "-- Select Assignment --");
-
-        private final int id;
-        private final String courseId;
-        private final String title;
-
-        public Assignment(int id, String title) {
-            this(id, "", title);
-        }
-
-        public Assignment(int id, String courseId, String title) {
-            this.id = id;
-            this.courseId = courseId;
-            this.title = title;
-        }
-
-        public int getId() {
-            return id;
-        }
-
-        public String getTitle() {
-            return title;
-        }
-
-        public String getCourseId() {
-            return courseId;
-        }
-
-        // Kept for compatibility with older code
-        public String getCourseCode() {
-            return courseId;
-        }
-
-        @Override
-        public String toString() {
-            return title;
-        }
-    }
-
-    // One row of student_submit_assignment: identified by (studentId, assignmentId)
-    public static class Submission {
-
-        private final int assignmentId;
-        private final String studentId;
-        private final String studentName;
-        private final String filePath;
-        private final String submissionPath;
-
-        public Submission(
-                int assignmentId,
-                String studentId,
-                String studentName,
-                String filePath,
-                String submissionPath) {
-
-            this.assignmentId = assignmentId;
-            this.studentId = studentId;
-            this.studentName = studentName;
-            this.filePath = filePath;
-            this.submissionPath = submissionPath;
-        }
-
-        public int getAssignmentId() {
-            return assignmentId;
-        }
-
-        public String getStudentId() {
-            return studentId;
-        }
-
-        public String getStudentName() {
-            return studentName;
-        }
-
-        public String getFilePath() {
-            return filePath == null ? "" : filePath;
-        }
-
-        public String getSubmissionPath() {
-            return submissionPath == null ? "" : submissionPath;
-        }
-
-        // Derived from the stored path (the table has no file_name column)
-        public String getFileName() {
-
-            String path = !getFilePath().isEmpty() ? getFilePath() : getSubmissionPath();
-
-            return path.isEmpty() ? "N/A" : new File(path).getName();
-        }
-
-        @Override
-        public String toString() {
-            return studentName + " (" + studentId + ")";
-        }
+    public boolean confirmEmptyFeedback() {
+        return JOptionPane.showConfirmDialog(this,
+                "You have not entered comments or marks.\nDo you want to submit empty feedback?",
+                "Confirm Feedback",
+                JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
     }
 
     // ================= MAIN =================
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new ProvideFeedback("T-001"));
-    }
 }

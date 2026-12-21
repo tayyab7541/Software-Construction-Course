@@ -235,7 +235,7 @@ public class LoginScreen extends JFrame {
     // --- Read user input ---
 
     public String getIdInput()       { return idField.getText().trim(); }
-    public String getPasswordInput() { return new String(passwordField.getPassword()); }
+    public char[] getPasswordInput() { return passwordField.getPassword(); }
 
     public AssignmentDeadline getSelectedDeadline() { return deadlineList.getSelectedValue(); }
 

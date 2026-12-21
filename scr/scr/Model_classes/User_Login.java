@@ -1,7 +1,8 @@
 package scr.Model_classes;
 
-import scr.View.DBConnection;
+import scr.Database.DBConnection;
 
+import java.security.GeneralSecurityException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -10,6 +11,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,29 +19,26 @@ import java.util.List;
  * MODEL layer for the login screen and the dashboard that follows it.
  * Flow: LoginScreen (view) -> LoginController -> User_Login (this file) -> database.
  *
- * Each role is checked against its own table. If your tables use other column
- * names, or you add a real password column, change ONLY the Role constants below.
+ * Each role is checked against its own account table and its salted credential row.
  */
 public class User_Login {
 
     public enum Role {
-        //          button text        table      id column     name column     password column
-        STUDENT("Student", "student", "student_id", "student_name", "student_email"),   // no password column yet: email is used
-        TEACHER("Faculty", "teacher", "teacher_id", "teacher_name", "email"),           // no password column yet: email is used
-        ADMIN  ("Admin",   "admin",   "Admin_id",   "Admin_name",   "secret_code");     // secret_code acts as the password
+        //          button text        table      id column     name column
+        STUDENT("Student", "student", "student_id", "student_name"),
+        TEACHER("Faculty", "teacher", "teacher_id", "teacher_name"),
+        ADMIN  ("Admin",   "admin",   "Admin_id",   "Admin_name");
 
         private final String label;
         private final String table;
         private final String idColumn;
         private final String nameColumn;
-        private final String passwordColumn;
 
-        Role(String label, String table, String idColumn, String nameColumn, String passwordColumn) {
+        Role(String label, String table, String idColumn, String nameColumn) {
             this.label = label;
             this.table = table;
             this.idColumn = idColumn;
             this.nameColumn = nameColumn;
-            this.passwordColumn = passwordColumn;
         }
 
         public String getLabel() { return label; }
@@ -58,25 +57,80 @@ public class User_Login {
     // ===================== LOGIN CHECK =====================
 
     /**
-     * Checks the id and password in the table of the given role.
+     * Checks the account and its salted password hash in the table of the given role.
      *
      * @return the user's name if the id and password match, or null if they do not
-     * @throws Exception if the database cannot be reached
      */
-    public String authenticate(Role role, String id, String password) throws Exception {
-        // table/column names come from the Role enum (never from user input), the values are bound
-        String sql = "SELECT " + role.nameColumn
-                   + " FROM " + role.table
-                   + " WHERE " + role.idColumn + " = ? AND " + role.passwordColumn + " = ?";
+    public String authenticate(Role role, String id, char[] password)
+            throws SQLException, GeneralSecurityException {
+        if (role == null || id == null || id.trim().isEmpty() || password == null) {
+            return null;
+        }
 
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, id);
-            ps.setString(2, password);
+        String sql = "SELECT account." + role.nameColumn + " AS account_name, "
+                   + "credential.password_salt, credential.password_hash, credential.iterations "
+                   + "FROM " + role.table + " account "
+                   + "JOIN user_credentials credential ON credential.user_role = ? "
+                   + "AND credential.user_id = account." + role.idColumn
+                   + " WHERE account." + role.idColumn + " = ?";
+
+        try (Connection con = getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, role.name());
+            ps.setString(2, id);
 
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
+                if (!rs.next()) {
+                    return null;
+                }
+                boolean valid = PasswordHasher.verify(password, rs.getBytes("password_salt"),
+                        rs.getBytes("password_hash"), rs.getInt("iterations"));
+                return valid ? rs.getString("account_name") : null;
             }
+        }
+    }
+
+    /**
+     * Creates or resets a password for an existing account. Intended for an
+     * operator-run provisioning command, not exposed through the student UI.
+     */
+    public void setPassword(Role role, String id, char[] password)
+            throws SQLException, GeneralSecurityException {
+        if (role == null || id == null || id.trim().isEmpty() || id.length() > 100
+                || password == null) {
+            throw new IllegalArgumentException("Role and account ID are required.");
+        }
+
+        try {
+            PasswordHasher.EncodedPassword encoded = PasswordHasher.hash(password);
+            String accountSql = "SELECT 1 FROM " + role.table + " WHERE " + role.idColumn + " = ?";
+            String credentialSql = "INSERT INTO user_credentials "
+                    + "(user_role, user_id, password_salt, password_hash, iterations) VALUES (?, ?, ?, ?, ?) "
+                    + "ON DUPLICATE KEY UPDATE password_salt = VALUES(password_salt), "
+                    + "password_hash = VALUES(password_hash), iterations = VALUES(iterations), "
+                    + "updated_at = CURRENT_TIMESTAMP";
+
+            try (Connection con = getConnection();
+                 PreparedStatement account = con.prepareStatement(accountSql)) {
+                account.setString(1, id);
+                try (ResultSet rs = account.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new SQLException("No " + role.getLabel().toLowerCase()
+                                + " account exists with the supplied ID.");
+                    }
+                }
+
+                try (PreparedStatement credential = con.prepareStatement(credentialSql)) {
+                    credential.setString(1, role.name());
+                    credential.setString(2, id);
+                    credential.setBytes(3, encoded.getSalt());
+                    credential.setBytes(4, encoded.getHash());
+                    credential.setInt(5, encoded.getIterations());
+                    credential.executeUpdate();
+                }
+            }
+        } finally {
+            Arrays.fill(password, '\0');
         }
     }
 
@@ -85,27 +139,27 @@ public class User_Login {
     /**
      * Assignments that are not past their deadline, for the courses of the student's own semester
      * (student.semester = course.semester), earliest deadline first.
-     * A teacher uploading an assignment already creates the "assignment" row (title, due_date, course_id).
+     * A teacher uploading an assignment already creates the "assignments" row.
      * If you later add an enrollment table, change only this SQL.
      */
     public List<AssignmentDeadline> loadUpcomingAssignments(String studentId) throws Exception {
         List<AssignmentDeadline> list = new ArrayList<>();
 
-        String sql = "SELECT a.title, a.due_date, a.course_id, c.course_title"
-                   + " FROM assignment a"
+        String sql = "SELECT a.title, a.deadline, a.course_id, c.course_title"
+                   + " FROM assignments a"
                    + " JOIN course c  ON c.course_id = a.course_id"
                    + " JOIN student s ON s.semester = c.semester"
-                   + " WHERE s.student_id = ? AND a.due_date >= ?"
-                   + " ORDER BY a.due_date ASC";
+                   + " WHERE s.student_id = ? AND a.deadline >= ?"
+                   + " ORDER BY a.deadline ASC";
 
-        Connection con = getConnection();
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
+        try (Connection con = getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, studentId);
             ps.setTimestamp(2, Timestamp.valueOf(LocalDateTime.now()));
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Timestamp due = rs.getTimestamp("due_date");
+                    Timestamp due = rs.getTimestamp("deadline");
                     list.add(new AssignmentDeadline(
                         rs.getString("course_id"),
                         rs.getString("course_title"),

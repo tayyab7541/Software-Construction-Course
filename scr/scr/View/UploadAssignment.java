@@ -1,12 +1,9 @@
-
 package scr.View;
 
 import javax.swing.*;
-
 import scr.Controllers.UploadAssignmentController;
-
+import scr.Controllers.UserSession;
 import java.awt.*;
-import java.io.File;
 
 public class UploadAssignment extends JFrame {
 
@@ -27,30 +24,27 @@ public class UploadAssignment extends JFrame {
 
     JLabel statusLabel = new JLabel("Select an assignment.");
 
-    UploadAssignmentController controller;
+    private UploadAssignmentController controller;
 
-    public UploadAssignment(String studentId, String courseId) {
-
-        controller = new UploadAssignmentController(
-                this, studentId, courseId
-        );
+    public UploadAssignment(UserSession session, String courseId) {
+        if (session == null) {
+            throw new IllegalArgumentException("An authenticated session is required.");
+        }
+        controller = new UploadAssignmentController(this, session, courseId);
 
         setTitle("Upload Assignment");
         setSize(750, 650);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-
         setLayout(new BorderLayout(10, 10));
 
         JLabel heading = new JLabel("Upload Assignment",
                 SwingConstants.CENTER);
-
         heading.setFont(new Font("Arial", Font.BOLD, 22));
         add(heading, BorderLayout.NORTH);
 
         JPanel formPanel = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
-
         gbc.insets = new Insets(6, 6, 6, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
@@ -59,7 +53,6 @@ public class UploadAssignment extends JFrame {
         instructionsArea.setLineWrap(true);
         instructionsArea.setWrapStyleWord(true);
         instructionsArea.setEditable(false);
-
         addRow(formPanel, gbc, 1, "Instructions:",
                 new JScrollPane(instructionsArea));
 
@@ -70,12 +63,10 @@ public class UploadAssignment extends JFrame {
         addRow(formPanel, gbc, 2, "Deadline:", deadlineField);
         addRow(formPanel, gbc, 3, "Allowed File Types:", allowedTypesField);
         addRow(formPanel, gbc, 4, "Selected File:", fileField);
-
         addRow(formPanel, gbc, 5, "Comment for Teacher:",
                 new JScrollPane(commentArea));
 
         JPanel buttonPanel = new JPanel(new FlowLayout());
-
         buttonPanel.add(chooseButton);
         buttonPanel.add(submitButton);
         buttonPanel.add(replaceButton);
@@ -90,41 +81,22 @@ public class UploadAssignment extends JFrame {
         add(statusLabel, BorderLayout.SOUTH);
 
         assignmentBox.addActionListener(
-                e -> controller.loadAssignmentDetails()
-        );
-
-        chooseButton.addActionListener(
-                e -> controller.chooseFile()
-        );
-
-        submitButton.addActionListener(
-                e -> controller.submitAssignment()
-        );
-
-        replaceButton.addActionListener(
-                e -> controller.replaceFile()
-        );
-
-        cancelButton.addActionListener(
-                e -> controller.cancelOperation()
-        );
-
-        backButton.addActionListener(
-                e -> controller.goBack()
-        );
+                e -> controller.loadAssignmentDetails());
+        chooseButton.addActionListener(e -> controller.chooseFile());
+        submitButton.addActionListener(e -> controller.submitAssignment());
+        replaceButton.addActionListener(e -> controller.replaceFile());
+        cancelButton.addActionListener(e -> controller.cancelOperation());
+        backButton.addActionListener(e -> controller.goBack());
 
         controller.init();
-
         setVisible(true);
     }
 
     private void addRow(JPanel panel, GridBagConstraints gbc,
                         int row, String label, Component component) {
-
         gbc.gridx = 0;
         gbc.gridy = row;
         panel.add(new JLabel(label), gbc);
-
         gbc.gridx = 1;
         panel.add(component, gbc);
     }
@@ -151,18 +123,6 @@ public class UploadAssignment extends JFrame {
 
     public JTextArea getCommentArea() {
         return commentArea;
-    }
-
-    public JButton getChooseButton() {
-        return chooseButton;
-    }
-
-    public JButton getSubmitButton() {
-        return submitButton;
-    }
-
-    public JButton getReplaceButton() {
-        return replaceButton;
     }
 
     public JLabel getStatusLabel() {
