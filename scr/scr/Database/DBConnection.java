@@ -13,14 +13,17 @@ public final class DBConnection {
     private static final String URL_ENV = "QAU_DB_URL";
     private static final String USER_ENV = "QAU_DB_USER";
     private static final String PASSWORD_ENV = "QAU_DB_PASSWORD";
+    private static final String LOCAL_URL = "jdbc:mysql://localhost:3306/qau_student_management";
+    private static final String LOCAL_USER = "root";
+    private static final String LOCAL_PASSWORD = "";
 
     private DBConnection() {
     }
 
     public static Connection getConnection() throws SQLException {
-        String url = requiredEnvironmentVariable(URL_ENV);
-        String user = requiredEnvironmentVariable(USER_ENV);
-        String password = requiredEnvironmentVariable(PASSWORD_ENV);
+        String url = environmentOrDefault(URL_ENV, LOCAL_URL);
+        String user = environmentOrDefault(USER_ENV, LOCAL_USER);
+        String password = environmentOrDefault(PASSWORD_ENV, LOCAL_PASSWORD);
 
         if (!url.startsWith("jdbc:mysql://")) {
             throw new SQLException(URL_ENV + " must be a MySQL JDBC URL.");
@@ -29,11 +32,8 @@ public final class DBConnection {
         return DriverManager.getConnection(url, user, password);
     }
 
-    private static String requiredEnvironmentVariable(String name) throws SQLException {
+    private static String environmentOrDefault(String name, String defaultValue) {
         String value = System.getenv(name);
-        if (value == null || value.trim().isEmpty()) {
-            throw new SQLException("Required database setting " + name + " is not configured.");
-        }
-        return value;
+        return value == null ? defaultValue : value;
     }
 }

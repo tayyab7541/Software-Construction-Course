@@ -138,7 +138,7 @@ public class ProvideFeedback extends JFrame {
         counterGbc.anchor = GridBagConstraints.CENTER;
         form.add(counterLabel, counterGbc);
 
-        previousButton = makeButton("◀ Back");
+        previousButton = makeButton("Previous Student");
         submitButton = makeButton("Submit Feedback");
         nextButton = makeButton("Next ▶");
 

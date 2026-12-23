@@ -39,7 +39,7 @@ public class LoginScreen extends JFrame {
 
     // dashboard
     private final JLabel welcomeLabel = new JLabel("", JLabel.CENTER);
-    private final JPanel modulesPanel = new JPanel(new GridLayout(1, 2, 15, 15));
+    private final JPanel modulesPanel = new JPanel(new GridLayout(0, 2, 15, 15));
     private final JPanel deadlinePanel = new JPanel(new BorderLayout(5, 5));
     private final DefaultListModel<AssignmentDeadline> deadlineModel = new DefaultListModel<>();
     private final JList<AssignmentDeadline> deadlineList = new JList<>(deadlineModel);
@@ -65,8 +65,11 @@ public class LoginScreen extends JFrame {
         pagePanel.add(buildDashboardPage(), PAGE_DASHBOARD);
         add(pagePanel, BorderLayout.CENTER);
 
-        statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 10, 8, 10));
-        add(statusLabel, BorderLayout.SOUTH);
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.add(backButton, BorderLayout.WEST);
+        footer.add(statusLabel, BorderLayout.SOUTH);
+        add(footer, BorderLayout.SOUTH);
 
         loginButton.addActionListener(e -> controller.login());
         backButton.addActionListener(e -> controller.back());
@@ -119,7 +122,6 @@ public class LoginScreen extends JFrame {
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 0));
         buttons.add(loginButton);
-        buttons.add(backButton);
         c.gridy = 3; c.gridx = 0; c.gridwidth = 2;
         panel.add(buttons, c);
 
@@ -218,6 +220,7 @@ public class LoginScreen extends JFrame {
             case ADMIN:
                 modulesPanel.add(makeBigButton("Manage Students", controller::openManageStudents));
                 modulesPanel.add(makeBigButton("Manage Courses", controller::openManageCourses));
+                modulesPanel.add(makeBigButton("Manage Teachers", controller::openManageTeachers));
                 break;
         }
         modulesPanel.revalidate();
@@ -250,7 +253,6 @@ public class LoginScreen extends JFrame {
         idField.setEnabled(!busy);
         passwordField.setEnabled(!busy);
         loginButton.setEnabled(!busy);
-        backButton.setEnabled(!busy);
     }
 
     public void showDeadlines(List<AssignmentDeadline> items) {

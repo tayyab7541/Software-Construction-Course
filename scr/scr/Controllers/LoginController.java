@@ -7,12 +7,20 @@ import scr.View.AcademicRecords;
 import scr.View.LoginScreen;
 import scr.View.ManageCourses;
 import scr.View.Manage_student;
+import scr.View.ManageTeachers;
 import scr.View.ProvideFeedback;
 import scr.View.TeacherUploads;
 import scr.View.UploadAssignment;
 
 import javax.swing.JFrame;
+import javax.swing.JButton;
+import javax.swing.JPasswordField;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.SwingWorker;
+import java.awt.BorderLayout;
+import java.awt.Container;
+import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.Arrays;
@@ -33,6 +41,7 @@ public class LoginController {
 
     private Role selectedRole;      // role chosen on the first page (null when not on the login form)
     private boolean busy = false;   // true while a login check is running
+    private boolean checkingAdminSecretCode = false;
 
     private UserSession session;
 
@@ -50,7 +59,18 @@ public class LoginController {
 
     /** "Back" button: return to the three role buttons. */
     public void back() {
-        if (busy) return;
+        if (busy) {
+            view.showMessage("Please wait for the login check to finish.");
+            return;
+        }
+        if (session != null) {
+            logout();
+            return;
+        }
+        if (selectedRole == null) {
+            view.showMessage("You are already at the start screen.");
+            return;
+        }
         selectedRole = null;
         view.showRoleButtons();
     }
@@ -100,7 +120,7 @@ public class LoginController {
                 } catch (ExecutionException ex) {
                     view.setStatus("Could not log in.");
                     view.showError("Database Error",
-                            "Could not verify your login. Check database configuration and apply migrations.");
+                            "Could not verify your login: " + describe(rootCause(ex)));
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 }
@@ -202,15 +222,87 @@ public class LoginController {
     }
 
     public void openManageStudents() {
-        if (requireRole(Role.ADMIN)) show(new Manage_student(session));
+        verifyAdminSecretCode(() -> show(new Manage_student(session)));
     }
 
     public void openManageCourses() {
-        if (requireRole(Role.ADMIN)) show(new ManageCourses(session));
+        verifyAdminSecretCode(() -> show(new ManageCourses(session)));
+    }
+
+    public void openManageTeachers() {
+        verifyAdminSecretCode(() -> show(new ManageTeachers(session)));
+    }
+
+    private void verifyAdminSecretCode(Runnable onVerified) {
+        if (!requireRole(Role.ADMIN) || checkingAdminSecretCode) return;
+
+        JPasswordField codeField = new JPasswordField(20);
+        int choice = JOptionPane.showConfirmDialog(view,
+                new Object[]{"Enter the administrator secret code:", codeField},
+                "Administrator Verification",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE);
+        char[] secretCode = codeField.getPassword();
+        codeField.setText("");
+        if (choice != JOptionPane.OK_OPTION) {
+            Arrays.fill(secretCode, '\0');
+            return;
+        }
+        if (secretCode.length == 0) {
+            Arrays.fill(secretCode, '\0');
+            view.showMessage("Enter the administrator secret code to continue.");
+            return;
+        }
+
+        UserSession requestSession = session;
+        checkingAdminSecretCode = true;
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() throws Exception {
+                try {
+                    return model.verifyAdminSecretCode(requestSession.getUserId(), secretCode);
+                } finally {
+                    Arrays.fill(secretCode, '\0');
+                }
+            }
+
+            @Override
+            protected void done() {
+                checkingAdminSecretCode = false;
+                if (session != requestSession || !requestSession.hasRole(Role.ADMIN)) return;
+                try {
+                    if (get()) {
+                        onVerified.run();
+                    } else {
+                        view.showError("Access Denied", "The administrator secret code is incorrect.");
+                    }
+                } catch (ExecutionException ex) {
+                    view.showError("Verification Error",
+                            "Could not verify the administrator secret code: "
+                                    + describe(rootCause(ex)));
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
     }
 
     private void show(JFrame screen) {
         screen.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        Container screenContent = screen.getContentPane();
+        JPanel screenLayout = new JPanel(new BorderLayout());
+        screenLayout.add(screenContent, BorderLayout.CENTER);
+
+        JPanel navigation = new JPanel(new BorderLayout());
+        navigation.setBorder(javax.swing.BorderFactory.createEmptyBorder(5, 10, 8, 10));
+        JButton backButton = new JButton("Back");
+        backButton.addActionListener(e -> screen.dispose());
+        navigation.add(backButton, BorderLayout.WEST);
+        screenLayout.add(navigation, BorderLayout.SOUTH);
+        screen.setContentPane(screenLayout);
+        screen.setLocationRelativeTo(view);
+        screen.revalidate();
+
         openScreens.add(screen);
         screen.addWindowListener(new WindowAdapter() {
             @Override

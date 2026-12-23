@@ -179,9 +179,10 @@ public class Student {
     }
 
     /** Inserts this student into the database. */
-    public void insert() throws SQLException {
-        String sql = "INSERT INTO student (student_id, student_name, student_email, semester, department, admin_id) "
-                   + "VALUES (?, ?, ?, ?, ?, ?)";
+    public void insert(String password) throws SQLException {
+        String sql = "INSERT INTO student "
+                   + "(student_id, student_name, student_email, semester, department, admin_id, `password`) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (Connection con = DBConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, id);
@@ -190,6 +191,7 @@ public class Student {
             ps.setInt(4, semester);
             ps.setString(5, department);
             ps.setInt(6, adminId);
+            ps.setString(7, password);
             ps.executeUpdate();
         }
     }
@@ -201,9 +203,13 @@ public class Student {
      * @return true if a row was updated, false if no matching record was found
      */
     public boolean update(String newId, String newName, String newEmail,
-                          String newDepartment, int newSemester) throws SQLException {
-        String sql = "UPDATE student SET student_id=?, student_name=?, student_email=?, semester=?, department=? "
-                   + "WHERE student_id=? AND admin_id=?";
+                          String newDepartment, int newSemester, String newPassword) throws SQLException {
+        boolean updatePassword = newPassword != null && !newPassword.isEmpty();
+        String sql = updatePassword
+                ? "UPDATE student SET student_id=?, student_name=?, student_email=?, semester=?, department=?, "
+                    + "`password`=? WHERE student_id=? AND admin_id=?"
+                : "UPDATE student SET student_id=?, student_name=?, student_email=?, semester=?, department=? "
+                    + "WHERE student_id=? AND admin_id=?";
         try (Connection con = DBConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, newId);
@@ -211,8 +217,14 @@ public class Student {
             ps.setString(3, newEmail);
             ps.setInt(4, newSemester);
             ps.setString(5, newDepartment);
-            ps.setString(6, id);       // current (old) id
-            ps.setInt(7, adminId);
+            if (updatePassword) {
+                ps.setString(6, newPassword);
+                ps.setString(7, id);
+                ps.setInt(8, adminId);
+            } else {
+                ps.setString(6, id);       // current (old) id
+                ps.setInt(7, adminId);
+            }
             if (ps.executeUpdate() == 0) return false;
         }
         this.id = newId;

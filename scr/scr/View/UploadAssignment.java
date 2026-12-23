@@ -20,7 +20,6 @@ public class UploadAssignment extends JFrame {
     JButton submitButton = new JButton("Submit");
     JButton cancelButton = new JButton("Cancel");
     JButton replaceButton = new JButton("Replace File");
-    JButton backButton = new JButton("Back");
 
     JLabel statusLabel = new JLabel("Select an assignment.");
 
@@ -71,7 +70,6 @@ public class UploadAssignment extends JFrame {
         buttonPanel.add(submitButton);
         buttonPanel.add(replaceButton);
         buttonPanel.add(cancelButton);
-        buttonPanel.add(backButton);
 
         JPanel centerPanel = new JPanel(new BorderLayout());
         centerPanel.add(formPanel, BorderLayout.CENTER);
@@ -86,7 +84,6 @@ public class UploadAssignment extends JFrame {
         submitButton.addActionListener(e -> controller.submitAssignment());
         replaceButton.addActionListener(e -> controller.replaceFile());
         cancelButton.addActionListener(e -> controller.cancelOperation());
-        backButton.addActionListener(e -> controller.goBack());
 
         controller.init();
         setVisible(true);

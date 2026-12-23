@@ -31,6 +31,7 @@ public class Manage_student extends JFrame {
     private final JTextField idField = new JTextField(20);
     private final JTextField nameField = new JTextField(20);
     private final JTextField emailField = new JTextField(20);
+    private final JPasswordField passwordField = new JPasswordField(20);
     private final JTextField newDepartmentField = new JTextField(20);
 
     // One model per dropdown, created once and refilled in place when the lists change.
@@ -113,16 +114,16 @@ public class Manage_student extends JFrame {
         addRow(mainPanel, gbc, 6, "Student ID (10 digits):", idField);
         addRow(mainPanel, gbc, 7, "Student Name:", nameField);
         addRow(mainPanel, gbc, 8, "Student Email:", emailField);
-        addRow(mainPanel, gbc, 9, "Department:", departmentBox);
-        addRow(mainPanel, gbc, 10, "Student's Semester:", formSemesterBox);
+        addRow(mainPanel, gbc, 9, "Student Password:", passwordField);
+        addRow(mainPanel, gbc, 10, "Department:", departmentBox);
+        addRow(mainPanel, gbc, 11, "Student's Semester:", formSemesterBox);
 
         JPanel buttonPanel = new JPanel(new FlowLayout());
-      buttonPanel.add(makeButton("Back to Dashboard",()->{this.dispose();}));  
-      buttonPanel.add(makeButton("Add Student", controller::addStudent));
+        buttonPanel.add(makeButton("Add Student", controller::addStudent));
         buttonPanel.add(makeButton("Update Student", controller::updateStudent));
         buttonPanel.add(makeButton("Remove Student", controller::removeStudent));
         buttonPanel.add(makeButton("Clear Fields", controller::clearFields));
-        addFullWidth(mainPanel, gbc, 11, buttonPanel, 0, GridBagConstraints.HORIZONTAL);
+        addFullWidth(mainPanel, gbc, 12, buttonPanel, 0, GridBagConstraints.HORIZONTAL);
         add(mainPanel, BorderLayout.CENTER);
 
         statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
@@ -295,6 +296,7 @@ public class Manage_student extends JFrame {
     public String getIdInput() { return idField.getText().trim(); }
     public String getNameInput() { return nameField.getText().trim(); }
     public String getEmailInput() { return emailField.getText().trim(); }
+    public String getPasswordInput() { return new String(passwordField.getPassword()); }
     public String getNewDepartmentInput() { return newDepartmentField.getText().trim(); }
     public String getSelectedDepartment() { return (String) departmentBox.getSelectedItem(); }
     public int getSelectedDepartmentIndex() { return departmentBox.getSelectedIndex(); }
@@ -319,6 +321,7 @@ public class Manage_student extends JFrame {
         idField.setText(s.getId());
         nameField.setText(s.getName());
         emailField.setText(s.getEmail());
+        passwordField.setText("");
         departmentBox.setSelectedItem(s.getDepartment());
         formSemesterBox.setSelectedIndex(Math.min(Math.max(s.getSemester(), 1), formSemesterBox.getItemCount()) - 1);
     }
@@ -328,6 +331,7 @@ public class Manage_student extends JFrame {
         idField.setText("");
         nameField.setText("");
         emailField.setText("");
+        passwordField.setText("");
         departmentBox.setSelectedIndex(0);
         if (formSemesterBox.getItemCount() > 0)
             formSemesterBox.setSelectedIndex(Math.max(semesterBox.getSelectedIndex(), 0));
@@ -360,6 +364,7 @@ public class Manage_student extends JFrame {
     public void focusIdField() { idField.requestFocusInWindow(); }
     public void focusNameField() { nameField.requestFocusInWindow(); }
     public void focusEmailField() { emailField.requestFocusInWindow(); }
+    public void focusPasswordField() { passwordField.requestFocusInWindow(); }
     public void focusNewDepartmentField() { newDepartmentField.requestFocusInWindow(); }
 
 }

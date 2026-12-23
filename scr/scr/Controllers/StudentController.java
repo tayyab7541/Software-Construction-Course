@@ -44,6 +44,7 @@ public class StudentController {
     private String studentId = "";
     private String studentName = "";
     private String studentEmail = "";
+    private String studentPassword = "";
     private String selectedDepartment = "";
     private int selectedSemester = 1;
     private int viewSemester = 1;
@@ -96,6 +97,7 @@ public class StudentController {
         studentId = view.getIdInput();
         studentName = view.getNameInput().replaceAll("\\s+", " ");
         studentEmail = view.getEmailInput();
+        studentPassword = view.getPasswordInput();
         selectedDepartment = view.getSelectedDepartment();
         selectedSemester = view.getFormSemesterNumber();
     }
@@ -291,9 +293,14 @@ public class StudentController {
         }
     }
 
-    private boolean validateFields() {
+    private boolean validateFields(boolean requirePassword) {
         if (studentId.isEmpty() || studentName.isEmpty() || studentEmail.isEmpty()) {
             view.showMessage("Please fill student ID, name and email.");
+            return false;
+        }
+        if (requirePassword && studentPassword.isEmpty()) {
+            view.showMessage("Please enter a password for the student.");
+            view.focusPasswordField();
             return false;
         }
         if (!ID_PATTERN.matcher(studentId).matches()) {
@@ -324,7 +331,7 @@ public class StudentController {
 
     public void addStudent() {
         captureInput();
-        if (!validateFields()) return;
+        if (!validateFields(true)) return;
         if (studentsById.containsKey(studentId)) {
             view.showMessage("Student ID already exists.");
             return;
@@ -334,7 +341,7 @@ public class StudentController {
         Student student = new Student(studentId, studentName, studentEmail,
                 selectedDepartment, selectedSemester, loggedInAdminId);
         try {
-            student.insert();
+            student.insert(studentPassword);
             studentsById.put(student.getId(), student);
             showCurrentSemesterStudents();
             view.showMessage("Student added successfully.");
@@ -352,7 +359,7 @@ public class StudentController {
             return;
         }
         captureInput();
-        if (!validateFields()) return;
+        if (!validateFields(false)) return;
         Student duplicate = studentsById.get(studentId);
         if (duplicate != null && duplicate != selected) {
             view.showMessage("Another student already uses this Student ID.");
@@ -363,7 +370,7 @@ public class StudentController {
         String oldId = selected.getId();
         try {
             boolean updated = selected.update(studentId, studentName, studentEmail,
-                    selectedDepartment, selectedSemester);
+                    selectedDepartment, selectedSemester, studentPassword);
             if (!updated) {
                 view.showMessage("No student record was updated. Refresh and try again.");
                 return;
