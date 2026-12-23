@@ -2,12 +2,16 @@
 
 ## Database configuration
 
-The application reads `QAU_DB_URL`, `QAU_DB_USER`, and `QAU_DB_PASSWORD` from
-the process environment. It no longer contains a default database username or
-password. Configure a dedicated MySQL account with only the permissions needed
-by the application; do not use `root`.
+For the original local setup, the application connects to
+`jdbc:mysql://localhost:3306/qau_student_management` as MySQL user `root` with
+an empty password. This is only suitable for a local coursework demonstration.
+If your MySQL installation uses different settings, edit the `LOCAL_URL`,
+`LOCAL_USER`, and `LOCAL_PASSWORD` defaults in
+[`../scr/scr/Database/DBConnection.java`](../scr/scr/Database/DBConnection.java).
+The optional `QAU_DB_URL`, `QAU_DB_USER`, and `QAU_DB_PASSWORD` environment
+variables override those local defaults.
 
-For a local development database in PowerShell:
+To configure the optional environment overrides in PowerShell:
 
 ```powershell
 $env:QAU_DB_URL = "jdbc:mysql://localhost:3306/qau_student_management"
@@ -15,31 +19,31 @@ $env:QAU_DB_USER = "qau_app"
 $env:QAU_DB_PASSWORD = "<locally configured password>"
 ```
 
-For a database accessed over a network, configure MySQL TLS certificate
-verification in the JDBC URL (for example `sslMode=VERIFY_IDENTITY`) and use a
-trusted server certificate.
+Do not use the local root-account defaults for a networked or production
+database. Use a restricted database account and TLS certificate verification.
 
-Apply [`../database/migrations/001_user_credentials.sql`](../database/migrations/001_user_credentials.sql)
-and [`../database/migrations/002_assignments_and_submissions.sql`](../database/migrations/002_assignments_and_submissions.sql)
-to the application database before starting the application. The assignment
-migration copies legacy `assignment` and `student_submit_assignment` rows into
-the unified tables while preserving assignment IDs.
+Apply [`../database/migrations/002_assignments_and_submissions.sql`](../database/migrations/002_assignments_and_submissions.sql)
+to the application database before using assignment features. It copies legacy
+`assignment` and `student_submit_assignment` rows into the unified tables while
+preserving assignment IDs.
 
-## Provision account passwords
+Apply [`../database/migrations/003_course_material_auto_increment.sql`](../database/migrations/003_course_material_auto_increment.sql)
+to ensure each uploaded course-material row receives a unique primary key.
 
-Existing email addresses and admin secret codes are no longer accepted as
-passwords. Provision a separate password for each existing account from a
-terminal with hidden-input support:
+## Login credentials
 
-```powershell
-java -cp "out;lib\mysql-connector-j-26.10.0.jar" `
-  scr.Model_classes.CredentialProvisioner STUDENT <student-id>
-```
+The login reads the `password` column in the selected role's account table.
+Set each account's password in MySQL. The admin student-management screen
+requires a password when creating a student and can change it when updating a
+student. Passwords are stored as plain text as requested; this is unsafe and
+should only be used with a local coursework database, never real or sensitive
+accounts.
 
-Use `TEACHER` or `ADMIN` for the other account types. Passwords must be 12-128
-characters. The utility stores a random-salt PBKDF2-HMAC-SHA-256 hash and does
-not accept passwords as command-line arguments. Run it again to reset a
-credential.
+Before opening Manage Students or Manage Courses, administrators must enter
+the matching `admin.secret_code`. New courses are automatically associated
+with the signed-in administrator's `admin_id`. Manage Teachers is also
+restricted to administrators and associates new teacher records with the
+signed-in administrator.
 
 ## Build and launch
 
@@ -54,13 +58,6 @@ java -cp ".\out;.\lib\mysql-connector-j-26.10.0.jar" scr.View.LoginScreen
 
 The compatibility entry point `scr.View.MainDashboard` also starts the login
 screen. Feature screens require a session created by a successful login.
-
-Run the password-hashing regression check with:
-
-```powershell
-javac -d .\out .\scr\scr\Model_classes\PasswordHasher.java .\tests\PasswordHasherTest.java
-java -cp .\out PasswordHasherTest
-```
 
 This is a desktop application that connects directly to MySQL. Client-side
 role checks improve access control within the UI, but cannot protect database

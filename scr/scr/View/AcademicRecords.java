@@ -24,7 +24,6 @@ public class AcademicRecords extends JFrame {
     private JTextField cgpaField;
 
     private JButton fetchButton;
-    private JButton backButton;
     private JButton printButton;
 
     private JTable recordsTable;
@@ -141,15 +140,12 @@ public class AcademicRecords extends JFrame {
 
         // ================= BOTTOM BUTTON BAR =================
 
-        backButton = new JButton("◀ Back to Dashboard");
         printButton = new JButton("Print / Save as PDF");
 
-        backButton.setPreferredSize(new Dimension(180, 36));
         printButton.setPreferredSize(new Dimension(180, 36));
 
         JPanel bottomBar = new JPanel(new BorderLayout());
         bottomBar.setBorder(BorderFactory.createEmptyBorder(10, 40, 20, 40));
-        bottomBar.add(backButton, BorderLayout.WEST);
 
         JPanel printWrapper = new JPanel(new FlowLayout(FlowLayout.CENTER));
         printWrapper.add(printButton);
@@ -166,7 +162,6 @@ public class AcademicRecords extends JFrame {
         recordBox.addActionListener(e -> controller.applyRecordFilter());
 
         fetchButton.addActionListener(e -> controller.fetchRecords());
-        backButton.addActionListener(e -> controller.goBack());
         printButton.addActionListener(e -> printRecords());
 
         // ================= INITIALIZATION =================
@@ -317,10 +312,6 @@ public class AcademicRecords extends JFrame {
     // Kept so older code that called getViewButton() still compiles
     public JButton getViewButton() {
         return fetchButton;
-    }
-
-    public JButton getBackButton() {
-        return backButton;
     }
 
     public DefaultTableModel getRecordsModel() {

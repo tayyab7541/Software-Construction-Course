@@ -2,7 +2,6 @@ package scr.Model_classes;
 
 import scr.Database.DBConnection;
 
-import java.security.GeneralSecurityException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -11,7 +10,6 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,26 +17,28 @@ import java.util.List;
  * MODEL layer for the login screen and the dashboard that follows it.
  * Flow: LoginScreen (view) -> LoginController -> User_Login (this file) -> database.
  *
- * Each role is checked against its own account table and its salted credential row.
+ * Each role is checked against its account table and password column.
  */
 public class User_Login {
 
     public enum Role {
-        //          button text        table      id column     name column
-        STUDENT("Student", "student", "student_id", "student_name"),
-        TEACHER("Faculty", "teacher", "teacher_id", "teacher_name"),
-        ADMIN  ("Admin",   "admin",   "Admin_id",   "Admin_name");
+        //          button text        table      id column     name column     password column
+        STUDENT("Student", "student", "student_id", "student_name", "password"),
+        TEACHER("Faculty", "teacher", "teacher_id", "teacher_name", "password"),
+        ADMIN  ("Admin",   "admin",   "admin_id",   "admin_name",   "password");
 
         private final String label;
         private final String table;
         private final String idColumn;
         private final String nameColumn;
+        private final String passwordColumn;
 
-        Role(String label, String table, String idColumn, String nameColumn) {
+        Role(String label, String table, String idColumn, String nameColumn, String passwordColumn) {
             this.label = label;
             this.table = table;
             this.idColumn = idColumn;
             this.nameColumn = nameColumn;
+            this.passwordColumn = passwordColumn;
         }
 
         public String getLabel() { return label; }
@@ -57,80 +57,45 @@ public class User_Login {
     // ===================== LOGIN CHECK =====================
 
     /**
-     * Checks the account and its salted password hash in the table of the given role.
+     * Checks the account's existing password value in the table of the given role.
      *
      * @return the user's name if the id and password match, or null if they do not
      */
-    public String authenticate(Role role, String id, char[] password)
-            throws SQLException, GeneralSecurityException {
+    public String authenticate(Role role, String id, char[] password) throws SQLException {
         if (role == null || id == null || id.trim().isEmpty() || password == null) {
             return null;
         }
 
-        String sql = "SELECT account." + role.nameColumn + " AS account_name, "
-                   + "credential.password_salt, credential.password_hash, credential.iterations "
-                   + "FROM " + role.table + " account "
-                   + "JOIN user_credentials credential ON credential.user_role = ? "
-                   + "AND credential.user_id = account." + role.idColumn
-                   + " WHERE account." + role.idColumn + " = ?";
+        String sql = "SELECT " + role.nameColumn
+                   + " FROM " + role.table
+                   + " WHERE " + role.idColumn + " = ? AND `" + role.passwordColumn + "` = ?";
 
         try (Connection con = getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, role.name());
-            ps.setString(2, id);
+            ps.setString(1, id);
+            ps.setString(2, new String(password));
 
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                boolean valid = PasswordHasher.verify(password, rs.getBytes("password_salt"),
-                        rs.getBytes("password_hash"), rs.getInt("iterations"));
-                return valid ? rs.getString("account_name") : null;
+                return rs.next() ? rs.getString(1) : null;
             }
         }
     }
 
-    /**
-     * Creates or resets a password for an existing account. Intended for an
-     * operator-run provisioning command, not exposed through the student UI.
-     */
-    public void setPassword(Role role, String id, char[] password)
-            throws SQLException, GeneralSecurityException {
-        if (role == null || id == null || id.trim().isEmpty() || id.length() > 100
-                || password == null) {
-            throw new IllegalArgumentException("Role and account ID are required.");
+    /** Verifies the extra secret code required before an administrator opens management screens. */
+    public boolean verifyAdminSecretCode(String adminId, char[] secretCode) throws SQLException {
+        if (adminId == null || adminId.trim().isEmpty()
+                || secretCode == null || secretCode.length == 0) {
+            return false;
         }
 
-        try {
-            PasswordHasher.EncodedPassword encoded = PasswordHasher.hash(password);
-            String accountSql = "SELECT 1 FROM " + role.table + " WHERE " + role.idColumn + " = ?";
-            String credentialSql = "INSERT INTO user_credentials "
-                    + "(user_role, user_id, password_salt, password_hash, iterations) VALUES (?, ?, ?, ?, ?) "
-                    + "ON DUPLICATE KEY UPDATE password_salt = VALUES(password_salt), "
-                    + "password_hash = VALUES(password_hash), iterations = VALUES(iterations), "
-                    + "updated_at = CURRENT_TIMESTAMP";
-
-            try (Connection con = getConnection();
-                 PreparedStatement account = con.prepareStatement(accountSql)) {
-                account.setString(1, id);
-                try (ResultSet rs = account.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new SQLException("No " + role.getLabel().toLowerCase()
-                                + " account exists with the supplied ID.");
-                    }
-                }
-
-                try (PreparedStatement credential = con.prepareStatement(credentialSql)) {
-                    credential.setString(1, role.name());
-                    credential.setString(2, id);
-                    credential.setBytes(3, encoded.getSalt());
-                    credential.setBytes(4, encoded.getHash());
-                    credential.setInt(5, encoded.getIterations());
-                    credential.executeUpdate();
-                }
+        String sql = "SELECT 1 FROM admin WHERE admin_id = ? AND secret_code = ?";
+        try (Connection con = getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, adminId);
+            ps.setString(2, new String(secretCode));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
             }
-        } finally {
-            Arrays.fill(password, '\0');
         }
     }
 

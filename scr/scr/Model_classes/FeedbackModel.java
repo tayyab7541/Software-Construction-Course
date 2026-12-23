@@ -59,19 +59,21 @@ public class FeedbackModel {
         public String toString() { return title; }
     }
 
-    /** One row of assignment_submissions, identified by (studentId, assignmentId). */
+    /** One version row from assignment_submissions. */
     public static class Submission {
         private final int assignmentId;
         private final String studentId;
         private final String studentName;
+        private final int versionNo;
         private final String filePath;
         private final String submissionDate;
 
         public Submission(int assignmentId, String studentId, String studentName,
-                          String filePath, String submissionDate) {
+                          int versionNo, String filePath, String submissionDate) {
             this.assignmentId = assignmentId;
             this.studentId = studentId;
             this.studentName = studentName;
+            this.versionNo = versionNo;
             this.filePath = filePath;
             this.submissionDate = submissionDate;
         }
@@ -79,6 +81,7 @@ public class FeedbackModel {
         public int getAssignmentId()      { return assignmentId; }
         public String getStudentId()      { return studentId; }
         public String getStudentName()    { return studentName; }
+        public int getVersionNo()         { return versionNo; }
         public String getFilePath()       { return filePath == null ? "" : filePath; }
         public String getSubmissionDate() { return submissionDate == null ? "" : submissionDate; }
 
@@ -87,7 +90,9 @@ public class FeedbackModel {
         }
 
         @Override
-        public String toString() { return studentName + " (" + studentId + ")"; }
+        public String toString() {
+            return studentName + " (" + studentId + ") - Version " + versionNo;
+        }
     }
 
     /** Feedback given by a teacher for one student's assignment. Owns its validation rules. */
@@ -182,13 +187,15 @@ public class FeedbackModel {
 
     /** assignment_submissions joined with student for the student's name. */
     public List<Submission> getSubmissions(int assignmentId, String teacherId) throws SQLException {
-        String sql = "SELECT s.student_id, s.file_path, s.`" + COL_SUBMISSION_DATE + "` AS sub_date, "
+        String sql = "SELECT s.student_id, s.version_no, s.file_path, "
+                   + "s.`" + COL_SUBMISSION_DATE + "` AS sub_date, "
                    + "st.student_name AS student_name "
                    + "FROM assignment_submissions s "
                    + "JOIN assignments a ON a.assignment_id = s.assignment_id "
                    + "JOIN course c ON c.course_id = a.course_id "
                    + "LEFT JOIN student st ON s.student_id = st.student_id "
-                   + "WHERE s.assignment_id = ? AND c.Teacher_id = ? ORDER BY s.student_id";
+                   + "WHERE s.assignment_id = ? AND c.Teacher_id = ? "
+                   + "ORDER BY s.student_id, s.version_no DESC";
 
         List<Submission> list = new ArrayList<>();
 
@@ -204,7 +211,8 @@ public class FeedbackModel {
                         name = studentId;
                     }
                     list.add(new Submission(assignmentId, studentId, name,
-                            rs.getString("file_path"), rs.getString("sub_date")));
+                            rs.getInt("version_no"), rs.getString("file_path"),
+                            rs.getString("sub_date")));
                 }
             }
         }

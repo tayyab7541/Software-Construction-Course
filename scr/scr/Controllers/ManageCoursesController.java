@@ -3,6 +3,7 @@ package scr.Controllers;
 import javax.swing.*;
 import scr.View.ManageCourses;
 import scr.Model_classes.ManageCoursesModel;
+import scr.Model_classes.ManageCoursesModel.TeacherOption;
 import scr.Model_classes.User_Login.Role;
 import java.util.List;
 
@@ -10,11 +11,13 @@ public class ManageCoursesController {
 
     private ManageCourses view;
     private ManageCoursesModel model;
+    private final int adminId;
 
     private String course_id;
     private String course_title;
     private String course_credits;
     private String semester;
+    private String teacherId;
 
     private boolean editing = false;
     private boolean busy = false;
@@ -25,10 +28,37 @@ public class ManageCoursesController {
         }
         this.view = view;
         this.model = new ManageCoursesModel();
+        try {
+            this.adminId = Integer.parseInt(session.getUserId());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("The administrator ID must be numeric.", ex);
+        }
     }
 
     public void init() {
         loadCourses();
+        loadTeachers();
+    }
+
+    private void loadTeachers() {
+        SwingWorker<List<TeacherOption>, Void> worker =
+                new SwingWorker<List<TeacherOption>, Void>() {
+            @Override
+            protected List<TeacherOption> doInBackground() throws Exception {
+                return model.fetchTeachers();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    view.setTeachers(get());
+                } catch (Exception e) {
+                    JOptionPane.showMessageDialog(view,
+                            "Teachers could not be loaded:\n" + getErrorMessage(e));
+                }
+            }
+        };
+        worker.execute();
     }
 
     // Loads the courses from the Model and displays them in the View.
@@ -79,10 +109,10 @@ public class ManageCoursesController {
             protected Boolean doInBackground() throws Exception {
                 if (editing) {
                     return model.updateCourse(course_id, course_title,
-                            Integer.parseInt(course_credits), semester);
+                            Integer.parseInt(course_credits), semester, teacherId);
                 } else {
                     return model.insertCourse(course_id, course_title,
-                            Integer.parseInt(course_credits), semester);
+                            Integer.parseInt(course_credits), semester, adminId, teacherId);
                 }
             }
 
@@ -139,6 +169,8 @@ public class ManageCoursesController {
                 view.getCourseModel().getValueAt(row, 2).toString());
         view.getSemesterField().setText(
                 view.getCourseModel().getValueAt(row, 3).toString());
+        Object selectedTeacherId = view.getCourseModel().getValueAt(row, 4);
+        view.selectTeacher(selectedTeacherId == null ? "" : selectedTeacherId.toString());
 
         editing = true;
         view.setEditingMode(true);
@@ -203,13 +235,15 @@ public class ManageCoursesController {
         course_title = view.getNameField().getText().trim();
         course_credits = view.getCreditField().getText().trim();
         semester = view.getSemesterField().getText().trim();
+        TeacherOption selectedTeacher = (TeacherOption) view.getTeacherBox().getSelectedItem();
+        teacherId = selectedTeacher == null ? "" : selectedTeacher.getId();
     }
 
     private boolean validateInput() {
         if (course_id.isEmpty() || course_title.isEmpty()
-                || course_credits.isEmpty() || semester.isEmpty()) {
+                || course_credits.isEmpty() || semester.isEmpty() || teacherId.isEmpty()) {
             JOptionPane.showMessageDialog(view,
-                    "All fields are required.");
+                    "All fields are required, including the teacher.");
             return false;
         }
 
